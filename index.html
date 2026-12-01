@@ -45,6 +45,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 .partbtn .pn{font-weight:700;font-size:15px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ttools{flex:1;min-width:0;display:flex;gap:6px;align-items:center;overflow-x:auto;scrollbar-width:none;padding:2px 2px}
 .ttools::-webkit-scrollbar{display:none}
+.mbar .small{flex:none;white-space:normal;max-width:5.2em;line-height:1.2;text-align:center}
 .mbar{display:flex;align-items:center;gap:8px;padding:6px 12px;background:var(--accent-soft);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
 .msw{flex:none;width:36px;height:36px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px var(--line);padding:0}
 .msw.on{box-shadow:0 0 0 3px var(--ink)}
@@ -122,12 +123,17 @@ textarea.inp{min-height:180px;resize:vertical;line-height:1.55}
 .tb.on{background:var(--accent);color:var(--paper);border-color:var(--accent)}
 .legend{display:flex;gap:4px;align-items:center;padding-left:4px;flex:none;font-size:12px;color:var(--muted)}
 .sw{width:14px;height:14px;border-radius:50%;display:inline-block}
-.chartscroll{overflow-x:auto;overflow-y:hidden;padding:6px 8px}
+.chartscroll{overflow-x:auto;overflow-y:hidden;padding:6px 34px 6px 8px}
 .chartinner{position:relative;margin:0 auto;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.15)}
 .chartinner canvas{display:block;width:100%;height:auto;position:relative;z-index:0}
 .splitpane canvas{position:relative;z-index:0}
 .ov{position:absolute;inset:0;pointer-events:none}
 .tint{position:absolute;left:0;right:0;background:rgba(90,120,100,.24)}
+.rlab{position:absolute;top:0;bottom:0;left:100%;width:0;pointer-events:none}
+.rlab span{position:absolute;left:5px;transform:translateY(-50%);font-size:11px;line-height:1;color:#666;font-weight:600;white-space:nowrap;background:rgba(255,255,255,.85);padding:1px 3px;border-radius:4px}
+.rlab.inside{left:auto;right:0}
+.rlab.inside span{left:auto;right:3px}
+.rlab span.on{color:#5B4300;background:#FFE873;font-weight:800;font-size:12px}
 .hl{position:absolute;left:0;right:0;background:rgba(255,222,0,.45)}
 .mlayer{position:absolute;inset:0}
 .brushprev{display:inline-flex;align-items:center;justify-content:center;width:46px;height:40px;border:1px dashed var(--line);border-radius:8px;background:#fff}
@@ -200,6 +206,7 @@ textarea.inp{min-height:180px;resize:vertical;line-height:1.55}
 .cropbox{position:relative;width:100%;margin:0 auto;background:#fff;border:1px solid var(--line);touch-action:none;user-select:none;-webkit-user-select:none}
 .cropbox canvas{display:block;width:100%;height:auto;pointer-events:none}
 .cropov{position:absolute;inset:0;touch-action:none;cursor:grab}
+.croprect.freebox{outline:2px dashed #1E88E5;background:rgba(30,136,229,.08)}
 .croprect{position:absolute;outline:2px solid #E0336B;outline-offset:-1px;background:rgba(224,51,107,.06);pointer-events:none}
 .cellrect{position:absolute;outline:2px solid #1E88E5;outline-offset:-1px;background:rgba(30,136,229,.3);pointer-events:none}
 .croprect svg{position:absolute;inset:0;width:100%;height:100%}
@@ -703,6 +710,22 @@ const lineKey = x => [x.rows, ...['x', 'y', 'w', 'h'].map(k => (+x.crop[k]).toFi
 const okLines = x => !!(x && x.lines && x.lines.length === (x.rows || 0) + 1 && x.linesKey === lineKey(x));
 function rowBand(x, N, fromTop, r) { const idx = fromTop ? r - 1 : N - r, L = okLines(x) ? x.lines : null; return L ? [L[idx], L[idx + 1] - L[idx]] : [idx / N, 1 / N]; }
 function doneBand(x, N, fromTop, dn) { const L = okLines(x) ? x.lines : null; if (fromTop) return [0, L ? L[dn] : dn / N]; const t = L ? L[N - dn] : (N - dn) / N; return [t, 1 - t]; }
+/* 차트 옆 단 번호: 칸이 충분히 크면 모든 단, 작으면 5단마다 + 지금 단 */
+function rowLabels(el, R, N, cur) {
+  if (!el) return; let lb = el.querySelector(':scope > .rlab');
+  if (!lb) { lb = document.createElement('div'); lb.className = 'rlab'; el.append(lb); }
+  const er = el.getBoundingClientRect(), host = el.closest('.chartinner, .splitpane'), hr = host ? host.getBoundingClientRect() : er;
+  lb.classList.toggle('inside', !!(host && host.classList.contains('splitpane')) && hr.right - er.right < 26);
+  const hpx = er.height || 0, each = hpx / Math.max(1, N) >= 15, kids = [];
+  for (let k = 1; k <= N; k++) {
+    const row = R.rowStart + k - 1, isCur = k === cur;
+    if (!each && !isCur && row % 5 !== 0 && k !== 1 && k !== N) continue;
+    const [t0, hh] = rowBand(R, N, R.fromTop, k), sp = document.createElement('span');
+    sp.textContent = row; sp.style.top = ((t0 + hh / 2) * 100) + '%'; if (isCur) sp.className = 'on';
+    kids.push(sp);
+  }
+  lb.replaceChildren(...kids);
+}
 function ranges(ch) {
   const base = { page: ch.page || 1, crop: ch.crop, rowStart: rStart(ch), rows: ch.rows || 1, fromTop: !!ch.fromTop, lines: ch.lines, linesKey: ch.linesKey };
   return [base, ...(ch.extra || []).map(e => ({ page: e.page || ch.page || 1, crop: e.crop, rowStart: e.rowStart || 1, rows: e.rows || 1, fromTop: e.fromTop != null ? !!e.fromTop : !!ch.fromTop, lines: e.lines, linesKey: e.linesKey }))];
@@ -1081,9 +1104,7 @@ function buildTracker(p, part, host) {
       if (k >= 0) mk.splice(k, 1); else mk.push({ x: +x.toFixed(4), c: ctx.markColor });
       touch(P()); renderMarkers();
     });
-    if (free) { svg = svgEl('svg', { class: 'slayer', preserveAspectRatio: 'xMidYMid meet' }); elayer = h('div', { class: 'elayer', hidden: true }); setupEdit(); ghost = h('div', { class: 'brushghost', hidden: true }); cbox = h('div', { class: 'cbox' }, svg, elayer, ghost);
-      const moveGhost = e => { if (!ed.on || !ed.draw) { ghost.hidden = true; return; } const rc = cbox.getBoundingClientRect(); ghost.hidden = false; ghost.style.height = Math.max(2, ed.thick * rc.height) + 'px'; ghost.style.left = (e.clientX - rc.left) + 'px'; ghost.style.top = (e.clientY - rc.top) + 'px'; };
-      elayer.addEventListener('pointermove', moveGhost); elayer.addEventListener('pointerdown', moveGhost); elayer.addEventListener('pointerleave', () => { ghost.hidden = true; }); }
+    if (free) { svg = svgEl('svg', { class: 'slayer', preserveAspectRatio: 'xMidYMid meet' }); elayer = h('div', { class: 'elayer', hidden: true }); setupEdit(); cbox = h('div', { class: 'cbox' }, svg, elayer); }
     else cbox = h('div', { class: 'cbox' }, h('div', { class: 'ov' }, tint, hl), mlayer);
     inner.append(cbox);
     inner.addEventListener('click', e => {
@@ -1177,12 +1198,13 @@ function buildTracker(p, part, host) {
     const N = b.r.rows, fromTop = b.r.fromTop;
     b.hl.hidden = r > N || r < 1; b.done.hidden = r <= N;
     if (r >= 1 && r <= N) { const [t0, hh] = rowBand(b.r, N, fromTop, r); b.hl.style.top = (t0 * 100) + '%'; b.hl.style.height = (hh * 100) + '%'; }
+    rowLabels(b.tint.parentElement.parentElement, b.r, N, r);
     const [d0, dh] = doneBand(b.r, N, fromTop, clamp(r - 1, 0, N));
     b.tint.style.top = (d0 * 100) + '%'; b.tint.style.bottom = 'auto'; b.tint.style.height = (dh * 100) + '%';
   }
   function renderShapes() {
     const pt = PT(); if (!pt || !svg || inner.hidden) return;
-    const W = 1000, H = 1000 / ar; svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    const bb = cbox && cbox.getBoundingClientRect(), W = 1000, H = bb && bb.width > 0 && bb.height > 0 ? 1000 * bb.height / bb.width : 1000 / ar; svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
     const shapes = pt.shapes || [], cur = pt.cur, kids = [];
     if (!ed.on) {
       shapes.forEach(s => { if (s.b < cur) kids.push(svgEl('path', { d: shapePath(s, W, H), fill: 'rgba(90,120,100,.24)', 'fill-rule': 'evenodd' })); });
@@ -1190,9 +1212,9 @@ function buildTracker(p, part, host) {
       if (c) kids.push(svgEl('path', { d: shapePath(c, W, H), fill: 'rgba(255,222,0,.42)', 'fill-rule': 'evenodd' }));
     } else {
       shapes.forEach(s => {
-        const sel = ed.row >= s.a && ed.row <= s.b;
-        kids.push(svgEl('path', { d: shapePath(s, W, H), fill: sel ? 'rgba(255,233,40,.55)' : 'rgba(30,136,229,.14)', stroke: sel ? '#C89600' : '#1E88E5', 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke', 'fill-rule': 'evenodd' }));
-        const c = shapeCenter(s), t = svgEl('text', { x: c.x * W, y: c.y * H, 'font-size': 22, 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: '#0B3A66', stroke: '#fff', 'stroke-width': 4, 'paint-order': 'stroke' });
+        const sel = ed.row >= s.a && ed.row <= s.b, past = s.b < ed.row;
+        kids.push(svgEl('path', { d: shapePath(s, W, H), fill: sel ? 'rgba(255,222,0,.5)' : past ? 'rgba(110,110,110,.2)' : 'rgba(110,110,110,.06)', stroke: sel ? '#C89600' : past ? '#9A9A9A' : '#C4C4C4', 'stroke-width': sel ? 2.5 : 1.5, 'stroke-dasharray': sel || past ? null : '5 4', 'vector-effect': 'non-scaling-stroke', 'fill-rule': 'evenodd' }));
+        const c = shapeCenter(s), t = svgEl('text', { x: c.x * W, y: c.y * H, 'font-size': 34, 'font-weight': 700, 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: sel ? '#6B4E00' : '#555', stroke: '#fff', 'stroke-width': 6, 'paint-order': 'stroke' });
         t.textContent = s.a === s.b ? `${s.a}` : `${s.a}~${s.b}`; kids.push(t);
       });
       if (draft) kids.push(svgEl('path', { d: shapePath(draft, W, H), fill: 'rgba(224,51,107,.25)', stroke: '#E0336B', 'stroke-width': 2, 'stroke-dasharray': '6 4', 'vector-effect': 'non-scaling-stroke', 'fill-rule': 'evenodd' }));
@@ -1240,7 +1262,7 @@ function buildTracker(p, part, host) {
     const pt = PT(); if (!pt) return;
     const a = ed.row, b = clamp(Math.max(ed.end || a, a), a, rEnd(pt));
     pt.shapes = carve(pt.shapes || [], a, b); pt.shapes.push({ a, b, ...sh });
-    touch(P()); ed.row = Math.min(b + 1, rEnd(pt)); ed.end = ed.row; updHbar();
+    touch(P()); updHbar(); renderShapes(); toast(`${a === b ? a + '단' : a + '~' + b + '단'} 모양을 저장했어요 · 다음 단은 ▶를 눌러 넘어가요`);
   }
   function cloneRow(dir) {
     const pt = PT(); if (!pt) return;
@@ -1310,6 +1332,7 @@ function buildTracker(p, part, host) {
     const N = pt.chart.rows, r = pt.cur - rStart(pt.chart) + 1, fromTop = pt.chart.fromTop;
     hl.hidden = r > N || r < 1;
     if (r >= 1 && r <= N) { const [t0, hh] = rowBand(pt.chart, N, fromTop, r); hl.style.top = (t0 * 100) + '%'; hl.style.height = (hh * 100) + '%'; }
+    if (!free && cbox) rowLabels(cbox, { rowStart: rStart(pt.chart), fromTop, lines: pt.chart.lines, linesKey: pt.chart.linesKey, rows: N, crop: pt.chart.crop }, N, r);
     const [d0, dh] = doneBand(pt.chart, N, fromTop, clamp(r - 1, 0, N));
     tint.style.top = (d0 * 100) + '%'; tint.style.bottom = 'auto'; tint.style.height = (dh * 100) + '%';
   }
@@ -1792,7 +1815,7 @@ function openSetup(pid, partId) {
     sumEl.textContent = ls.length ? `인식된 줄 ${ls.length}개 · 총 ${rows.size}단` : '아직 인식된 단이 없어요.';
     tagsEl.replaceChildren(...ls.slice(0, 40).map(L => h('span', { class: 'tag' }, L.a === L.b ? `${L.a}단` : `${L.a}~${L.b}단`)));
   }
-  function vis() { rangeBar.hidden = !!d.chart.free; if (d.chart.free && sel > 0) selectRange(0); freeField.hidden = d.kind !== 'chart'; tabBtn2.textContent = d.kind === 'text' ? '글 입력' : '범위 설정'; viewTools.hidden = sel > 0; if (fromSeg.parentElement) fromSeg.parentElement.hidden = !!d.chart.free; chartSec.hidden = d.kind !== 'chart'; textSec.hidden = false; tabBtn3.hidden = true; if (d.kind === 'chart') { if (textSec.parentElement !== pane3) pane3.append(textHint3, textSec); } else if (textSec.parentElement !== pane2) { textHint3.remove(); pane2.append(textSec); } if (d.kind !== 'chart' && tab === 3) setTab(2); firstField.hidden = d.mode !== 'flat'; }
+  function vis() { rangeBar.hidden = !!d.chart.free; if (d.chart.free && sel > 0) selectRange(0); freeField.hidden = d.kind !== 'chart'; tabBtn2.textContent = d.kind === 'text' ? '글 입력' : '범위 설정'; if (d.chart.free && d.chart.view) { d.chart.crop = d.chart.view; d.chart.view = null; setEditing('crop'); } viewTools.hidden = sel > 0 || !!d.chart.free; rectEl.classList.toggle('freebox', !!d.chart.free); helpLine.firstChild.textContent = d.chart.free ? '파란 범위가 도안 화면에 보여요. 하이라이트는 저장한 뒤 도안 화면의 ☰ › 하이라이트 편집에서 그려요.' : '분홍 범위를 차트 칸 바깥 테두리에 맞춰 주세요.'; if (fromSeg.parentElement) fromSeg.parentElement.hidden = !!d.chart.free; chartSec.hidden = d.kind !== 'chart'; textSec.hidden = false; tabBtn3.hidden = true; if (d.kind === 'chart') { if (textSec.parentElement !== pane3) pane3.append(textHint3, textSec); } else if (textSec.parentElement !== pane2) { textHint3.remove(); pane2.append(textSec); } if (d.kind !== 'chart' && tab === 3) setTab(2); firstField.hidden = d.mode !== 'flat'; }
 
   async function save() {
     showErr('');
@@ -1821,6 +1844,17 @@ function openSetup(pid, partId) {
     if (d.kind === 'chart' && d.chart.view) { const c = d.chart.crop, v = d.chart.view, x0 = Math.min(c.x, v.x), y0 = Math.min(c.y, v.y), x1 = Math.max(c.x + c.w, v.x + v.w), y1 = Math.max(c.y + c.h, v.y + v.h); d.chart.view = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; }
     if (exist && P.parts.find(x => x.id === partId)) {
       const t = P.parts.find(x => x.id === partId);
+      if (d.chart.free && t.chart && t.chart.crop && t.shapes && t.shapes.length) {
+        const o = t.chart.crop, n = d.chart.crop;
+        if (['x', 'y', 'w', 'h'].some(k => Math.abs(o[k] - n[k]) > 1e-6)) {
+          const X = v => (o.x + v * o.w - n.x) / n.w, Y = v => (o.y + v * o.h - n.y) / n.h, SW = v => v * o.w / n.w, SH = v => v * o.h / n.h;
+          t.shapes = t.shapes.map(sh => { const q = Object.assign({}, sh);
+            if (q.t === 'rect') { q.x = X(sh.x); q.y = Y(sh.y); q.w = SW(sh.w); q.h = SH(sh.h); }
+            else if (q.t === 'band') { q.x1 = X(sh.x1); q.y1 = Y(sh.y1); q.x2 = X(sh.x2); q.y2 = Y(sh.y2); }
+            else { q.cx = X(sh.cx); q.cy = Y(sh.cy); if (q.r0 != null) q.r0 = SW(sh.r0); if (q.r1 != null) q.r1 = SW(sh.r1); }
+            if (q.th != null) q.th = SW(sh.th); return q; });
+        }
+      }
       Object.assign(t, { name: d.name, kind: d.kind, needle: d.needle || 'knit', mode: d.mode, firstRow: d.firstRow, rsDir: d.rsDir, wsDir: d.wsDir, chart: d.chart, text: d.text, reps: d.reps });
       if (t.kind === 'chart') { t.cur = clamp(t.cur, rStart(t.chart), rStart(t.chart) + span(t.chart)); }
     } else { if (d.kind === 'chart') d.cur = rStart(d.chart); P.parts.push(d); }

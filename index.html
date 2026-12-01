@@ -240,6 +240,32 @@ textarea.inp{min-height:180px;resize:vertical;line-height:1.55}
 .fthumb{flex:none;border:1px solid var(--line);border-radius:6px;background:#fff;image-rendering:pixelated}
 .ci3{align-self:stretch;max-width:100%;min-width:0;font-size:13px;line-height:1.35;margin-top:2px;color:var(--ink);cursor:pointer;pointer-events:auto;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:none;text-align:left;touch-action:pan-x}
 .ci3::-webkit-scrollbar{display:none}
+.drawerwrap{position:fixed;inset:0;z-index:70}
+.drawerscrim{position:absolute;inset:0;background:rgba(30,24,20,.35)}
+.drawer{position:absolute;top:0;right:0;bottom:0;width:min(340px,86vw);box-sizing:border-box;background:var(--card);box-shadow:-8px 0 24px rgba(0,0,0,.15);padding:calc(12px + env(safe-area-inset-top,0px)) 16px calc(16px + env(safe-area-inset-bottom,0px));overflow-y:auto;display:flex;flex-direction:column;gap:16px;animation:dslide .18s ease-out}
+@keyframes dslide{from{transform:translateX(24px);opacity:.6}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.drawer{animation:none}}
+.dhead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.dhead b{font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsec{display:flex;flex-direction:column;gap:6px}
+.dsec h3{margin:0 0 2px;font-size:12px;font-weight:700;color:var(--muted)}
+.drawer .tb{width:100%;min-height:44px;justify-content:flex-start;text-align:left}
+.dzoom{display:flex;align-items:center;gap:6px}.dzoom .small{min-width:36px}.dzoom .tb{width:auto;flex:1;justify-content:center;text-align:center}
+.dsw{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:44px;padding:0 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font:inherit;font-size:14px;text-align:left;cursor:pointer}
+.dsw:disabled{opacity:.45;cursor:not-allowed}
+.dsw .knob{flex:none;position:relative;width:40px;height:24px;border-radius:999px;background:var(--line)}
+.dsw .knob::after{content:'';position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}
+.dsw .knob.on{background:var(--ink)}.dsw .knob.on::after{left:19px}
+.menubtn{color:var(--ink)}
+.inklayer{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;overflow:visible}
+.inklayer.drawing{pointer-events:auto;touch-action:none;cursor:crosshair}
+.inkw{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border:1.5px solid var(--line);border-radius:10px;background:#fff;cursor:pointer}
+.inkw.on{border-color:var(--ink)}
+.inkw i{display:block;border-radius:50%}
+.tb.on{background:var(--ink);color:#fff}
+.top3{display:grid;grid-template-columns:48px minmax(0,1fr) 48px;align-items:center}
+.top3 .partbtn{justify-self:center;max-width:100%;text-align:center}
+.top3 .menubtn{justify-self:end}
 .tourwrap{position:fixed;inset:0;z-index:80;background:rgba(30,24,20,.45);display:flex;align-items:center;justify-content:center;padding:20px 16px calc(20px + env(safe-area-inset-bottom,0px))}
 .tourcard{position:relative;width:100%;max-width:400px;background:var(--card);border-radius:22px;padding:22px 20px 18px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.18)}
 .tourskip{position:absolute;right:12px;top:10px;border:0;background:none;color:var(--muted);font:inherit;font-size:14px;padding:6px;cursor:pointer}
@@ -261,7 +287,10 @@ textarea.inp{min-height:180px;resize:vertical;line-height:1.55}
 @keyframes rspin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.syncbtn.spin .ri{animation:none}}
 .ci3 div{white-space:nowrap;width:max-content;min-width:100%;text-align:center}
-.ci3 .note{color:#5B4A1A}
+.chartnotes{flex:none;max-height:34vh;overflow-y:auto;padding:4px 12px 12px;border-top:1px solid var(--line);background:var(--paper);position:relative}
+.chartnotes .nhead{position:sticky;top:0;z-index:1;padding:6px 2px;font-size:12px;font-weight:700;color:var(--muted);background:var(--paper)}
+.chartnotes .tcard{margin-bottom:8px}
+.chartnotes .tcard.past{opacity:.5}
 .ci1 .stc{font-size:20px;margin-left:4px}
 .ci3 b{font-weight:700}
 .menuitem.on{font-weight:700}
@@ -430,8 +459,12 @@ async function checkSession() {
   try {
     let { data, error } = await sb.auth.getUser();
     if (!error && data && data.user) return true;
+    /* 인터넷이 잠깐 끊긴 것 같은 오류는 로그아웃 사유가 아니에요 */
+    const authErr = x => !!x && (x.status === 401 || x.status === 403 || /invalid|expired|not found|missing|refresh token/i.test(x.message || ''));
+    if (!authErr(error)) return true;
     const r = await sb.auth.refreshSession();
     if (!r.error && r.data && r.data.session) return true;
+    if (r.error && !authErr(r.error)) return true;
     lastSyncErr = '로그인 확인: ' + errText(error || r.error);
     return false;
   } catch (e) { lastSyncErr = '로그인 확인: ' + errText(e); return true; }
@@ -665,9 +698,14 @@ const rStart = ch => ch.rowStart || 1;
 const getMk = pt => { if (!Array.isArray(pt.mk)) pt.mk = Object.entries(pt.markers || {}).filter(([g, c]) => MARK[c]).map(([g, c]) => ({ x: +g / (pt.chart.cols || 1), c })); return pt.mk; };
 const textRows = pt => { const s = new Set(); pt.text.lines.forEach(L => { for (let r = L.a; r <= L.b; r++) s.add(r); }); return [...s].sort((a, b) => a - b); };
 /* 범위 여러 개: 첫 범위는 chart 자체, 추가 범위는 chart.extra */
+/* 글 줄 모드: 줄 위치가 고르지 않아도 실제 글 줄 경계(lines)에 맞춰 칠해요 */
+const lineKey = x => [x.rows, ...['x', 'y', 'w', 'h'].map(k => (+x.crop[k]).toFixed(4))].join('|');
+const okLines = x => !!(x && x.lines && x.lines.length === (x.rows || 0) + 1 && x.linesKey === lineKey(x));
+function rowBand(x, N, fromTop, r) { const idx = fromTop ? r - 1 : N - r, L = okLines(x) ? x.lines : null; return L ? [L[idx], L[idx + 1] - L[idx]] : [idx / N, 1 / N]; }
+function doneBand(x, N, fromTop, dn) { const L = okLines(x) ? x.lines : null; if (fromTop) return [0, L ? L[dn] : dn / N]; const t = L ? L[N - dn] : (N - dn) / N; return [t, 1 - t]; }
 function ranges(ch) {
-  const base = { page: ch.page || 1, crop: ch.crop, rowStart: rStart(ch), rows: ch.rows || 1, fromTop: !!ch.fromTop };
-  return [base, ...(ch.extra || []).map(e => ({ page: e.page || ch.page || 1, crop: e.crop, rowStart: e.rowStart || 1, rows: e.rows || 1, fromTop: e.fromTop != null ? !!e.fromTop : !!ch.fromTop }))];
+  const base = { page: ch.page || 1, crop: ch.crop, rowStart: rStart(ch), rows: ch.rows || 1, fromTop: !!ch.fromTop, lines: ch.lines, linesKey: ch.linesKey };
+  return [base, ...(ch.extra || []).map(e => ({ page: e.page || ch.page || 1, crop: e.crop, rowStart: e.rowStart || 1, rows: e.rows || 1, fromTop: e.fromTop != null ? !!e.fromTop : !!ch.fromTop, lines: e.lines, linesKey: e.linesKey }))];
 }
 function isSplit(ch) { return !!(ch && ch.split && ch.split.on && !ch.free && multiOf(ch) !== 'seq'); }
 function dispRegion(ch) { if (multiOf(ch) === 'together') { let x0 = 1, y0 = 1, x1 = 0, y1 = 0; [...ranges(ch).map(r => r.crop), ch.view].filter(Boolean).forEach(c => { x0 = Math.min(x0, c.x); y0 = Math.min(y0, c.y); x1 = Math.max(x1, c.x + c.w); y1 = Math.max(y1, c.y + c.h); }); return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; } return ch.view || ch.crop; }
@@ -809,10 +847,10 @@ function buildProject(p) {
   const part = getPart(p), app = $('#app');
   curUI = { tools: h('div', { class: 'ttools' }), prog: h('i', { class: 'topprog' }) };
   const partBtn = h('button', { class: 'partbtn', 'aria-label': '부위 선택', onclick: () => openParts(p.id) }, h('span', { class: 'pj' }, p.name), h('span', { class: 'pn' }, (part ? part.name : '부위 없음') + ' ▾'));
-  app.replaceChildren(h('div', { class: 'top slim' },
+  app.replaceChildren(h('div', { class: 'top slim top3' },
     h('button', { class: 'icon', 'aria-label': '프로젝트 목록', onclick: () => { ui.active = null; saveUI(); route(); } }, '‹'),
-    partBtn, curUI.tools,
-    h('button', { class: 'icon', 'aria-label': '메뉴', onclick: () => openMenu(p.id) }, '⋯'), curUI.prog));
+    partBtn,
+    h('button', { class: 'icon menubtn', 'aria-label': '메뉴 열기', onclick: () => openDrawer(p) }, '☰'), curUI.prog));
   if (!part) {
     app.append(h('div', { class: 'scroll' }, h('div', { class: 'empty' }, '부위를 추가해서 도안을 설정해 보세요. (예: 등, 몸통, 소매)', h('div', { class: 'row2', style: 'justify-content:center' }, h('button', { class: 'btn pri', onclick: () => openSetup(p.id, null) }, '부위 추가')))));
     return;
@@ -949,13 +987,48 @@ function buildTracker(p, part, host) {
   const bottom = h('div', { class: 'bottom' }, prevBtn, curBox, nextBtn);
 
   const tools = [];
-  let inner, hl, tint, mlayer, cbox, cardsBox, chartWrap, mbar, markBtn, ghost = null;
+  let inner, hl, tint, mlayer, cbox, cardsBox, chartWrap, mbar, markBtn, ghost = null, noteBox = null, dbar = null, inkSvg = null, inkOn = false;
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const inkSet = { c: '#E53935', w: 4, erase: false };
+  const inkReg = pt => { const m = multiOf(pt.chart); if (m === 'seq' || isSplit(pt.chart)) return null; return m === 'together' ? dispRegion(pt.chart) : (pt.chart.view || pt.chart.crop); };
+  const inkA = pt => pt.chart.aspect || 1;
+  function renderInk() {
+    const pt = PT(); if (!inkSvg || !pt) return; const reg = inkReg(pt);
+    if (!reg) { inkSvg.style.display = 'none'; return; } inkSvg.style.display = '';
+    const A = inkA(pt); inkSvg.setAttribute('viewBox', `${reg.x * A} ${reg.y} ${reg.w * A} ${reg.h}`);
+    inkSvg.replaceChildren(...(pt.ink || []).map((st, i) => { const e = document.createElementNS(SVGNS, 'path'); e.setAttribute('d', st.p.map((q, k) => (k ? 'L' : 'M') + (q[0] * A).toFixed(5) + ' ' + q[1].toFixed(5)).join(' ')); e.setAttribute('fill', 'none'); e.setAttribute('stroke', st.c); e.setAttribute('stroke-width', st.w); e.setAttribute('stroke-linecap', 'round'); e.setAttribute('stroke-linejoin', 'round'); e.dataset.i = i; return e; }));
+  }
+  function toggleInk(on) {
+    inkOn = on; if (on && ctx.markEdit && markBtn) markBtn.click();
+    if (dbar) dbar.hidden = !on; if (inkSvg) inkSvg.classList.toggle('drawing', on);
+    if (on) toast('도안 위에 손가락으로 그려요 · 다 그리면 “완료”');
+  }
+  function setupInk() {
+    inkSvg = document.createElementNS(SVGNS, 'svg'); inkSvg.setAttribute('class', 'inklayer'); inkSvg.setAttribute('preserveAspectRatio', 'none');
+    let cur = null, path = null;
+    const toPage = e => { const pt = PT(), reg = inkReg(pt), rc = inkSvg.getBoundingClientRect(); return [reg.x + (e.clientX - rc.left) / rc.width * reg.w, reg.y + (e.clientY - rc.top) / rc.height * reg.h, rc, reg]; };
+    const eraseAt = e => { const el = document.elementFromPoint(e.clientX, e.clientY); if (el && el.parentNode === inkSvg && el.dataset.i != null) { const pt = PT(); pt.ink.splice(+el.dataset.i, 1); touch(P()); renderInk(); } };
+    inkSvg.addEventListener('pointerdown', e => {
+      if (!inkOn) return; e.preventDefault(); inkSvg.setPointerCapture && inkSvg.setPointerCapture(e.pointerId);
+      if (inkSet.erase) { cur = 'erase'; eraseAt(e); return; }
+      const [x, y, rc, reg] = toPage(e); const pt = PT(); pt.ink = pt.ink || [];
+      cur = { c: inkSet.c, w: +(inkSet.w / rc.height * reg.h).toFixed(5), p: [[x, y]] };
+      path = document.createElementNS(SVGNS, 'path'); path.setAttribute('fill', 'none'); path.setAttribute('stroke', cur.c); path.setAttribute('stroke-width', cur.w); path.setAttribute('stroke-linecap', 'round'); path.setAttribute('stroke-linejoin', 'round'); inkSvg.append(path);
+    });
+    inkSvg.addEventListener('pointermove', e => {
+      if (!cur) return; if (cur === 'erase') { eraseAt(e); return; }
+      const [x, y] = toPage(e), l = cur.p[cur.p.length - 1]; if (Math.hypot(x - l[0], y - l[1]) < .0015) return; cur.p.push([x, y]);
+      const A = inkA(PT()); path.setAttribute('d', cur.p.map((q, k) => (k ? 'L' : 'M') + (q[0] * A).toFixed(5) + ' ' + q[1].toFixed(5)).join(' '));
+    });
+    const end = () => { if (cur && cur !== 'erase') { const pt = PT(); if (cur.p.length === 1) cur.p.push([cur.p[0][0] + .0005, cur.p[0][1]]); pt.ink.push(cur); touch(P()); renderInk(); } cur = null; path = null; };
+    inkSvg.addEventListener('pointerup', end); inkSvg.addEventListener('pointercancel', end);
+  }
   let ghostT = null; const flashGhost = () => { if (!ghost || !cbox) return; const sc = chartWrap ? chartWrap.getBoundingClientRect() : null, rc = cbox.getBoundingClientRect(); ghost.hidden = false; ghost.style.height = Math.max(2, ed.thick * rc.height) + 'px'; ghost.style.left = ((sc ? (sc.left + sc.width / 2) : rc.left + rc.width / 2) - rc.left) + 'px'; ghost.style.top = ((sc ? (sc.top + sc.height / 2) : rc.top + rc.height / 2) - rc.top) + 'px'; clearTimeout(ghostT); ghostT = setTimeout(() => { ghost.hidden = true; }, 1400); };
   let shownIdx = -1, boxes = null, mregion = null;
   const tmain = h('div', { class: 'tmain' });
-  const histBtn = h('button', { class: 'tb', onclick: () => openHistory(ctx.pid, ctx.partId) }, '기록 보기');
-  const setBtn = h('button', { class: 'tb', onclick: () => openSetup(ctx.pid, ctx.partId) }, '설정');
-  const resetBtn = h('button', { class: 'tb', onclick: resetCount }, '단수 초기화');
+  const histBtn = h('button', { class: 'tb', 'data-sec': 'log', onclick: () => openHistory(ctx.pid, ctx.partId) }, '진행 기록 보기');
+  const setBtn = h('button', { class: 'tb', 'data-sec': 'set', onclick: () => openSetup(ctx.pid, ctx.partId) }, '부위 설정');
+  const resetBtn = h('button', { class: 'tb', 'data-sec': 'log', onclick: resetCount }, '단수 처음부터');
 
   if (isChart) {
     const zoomLab = h('span', { class: 'small muted', style: 'min-width:40px;text-align:center' });
@@ -972,16 +1045,31 @@ function buildTracker(p, part, host) {
       h('button', { class: 'tb', onclick: async () => { const pt = PT(); if (!pt || !getMk(pt).length) return; if (await askConfirm('이 부위의 마커링을 모두 지울까요?', '모두 지우기', true)) { pt.mk = []; pt.markers = {}; touch(P()); renderMarkers(); } } }, '모두 지우기'),
       h('button', { class: 'tb', onclick: () => toggleMark(false) }, '완료'));
     if (free) mbar = buildHbar();
+    markBtn.dataset.sec = 'help';
+    /* 화면 위 그림 그리기 (메모용 펜) */
+    const INKC = ['#E53935', '#1E88E5', '#43A047', '#8E24AA', '#222222'], INKN = ['빨강', '파랑', '초록', '보라', '검정'], INKW = [[2, '가늘게'], [4, '보통'], [8, '굵게']];
+    const inkSwatches = INKC.map((c, i) => h('button', { class: 'msw' + (i === 0 ? ' on' : ''), 'aria-label': INKN[i] + ' 펜', style: 'background:' + c, onclick: () => { inkSet.c = c; inkSet.erase = false; paintInkBar(); } }));
+    const inkSizes = INKW.map(([w, l]) => h('button', { class: 'inkw', 'aria-label': l, title: l, onclick: () => { inkSet.w = w; inkSet.erase = false; paintInkBar(); } }, h('i', { style: `width:${w + 2}px;height:${w + 2}px` })));
+    const eraseBtn = h('button', { class: 'tb', onclick: () => { inkSet.erase = !inkSet.erase; paintInkBar(); } }, '지우개');
+    function paintInkBar() { inkSwatches.forEach((b, i) => b.classList.toggle('on', !inkSet.erase && INKC[i] === inkSet.c)); inkSizes.forEach((b, i) => { b.classList.toggle('on', INKW[i][0] === inkSet.w); b.firstChild.style.background = inkSet.c; }); eraseBtn.classList.toggle('on', inkSet.erase); }
+    dbar = h('div', { class: 'mbar', hidden: true }, ...inkSwatches, h('span', { class: 'small muted' }, '굵기'), ...inkSizes, eraseBtn,
+      h('button', { class: 'tb', onclick: () => { const pt = PT(); if (pt && pt.ink && pt.ink.length) { pt.ink.pop(); touch(P()); renderInk(); } } }, '되돌리기'),
+      h('button', { class: 'tb', onclick: async () => { const pt = PT(); if (!pt || !(pt.ink || []).length) return; if (await askConfirm('이 부위에 그린 그림을 모두 지울까요?', '모두 지우기', true)) { pt.ink = []; touch(P()); renderInk(); } } }, '모두 지우기'),
+      h('button', { class: 'tb', onclick: () => toggleInk(false) }, '완료'));
+    paintInkBar();
+    const inkBtn = h('button', { class: 'tb', 'data-sec': 'help', onclick: () => toggleInk(true) }, '그림 그리기');
+    if (isSplit(part.chart) || multiOf(part.chart) === 'seq') inkBtn.hidden = true;
+    tools.push(inkBtn);
     tools.push(markBtn,
-      h('button', { class: 'tb', 'aria-label': '축소', onclick: () => setZoom(-1) }, '－'), zoomLab,
-      h('button', { class: 'tb', 'aria-label': '확대', onclick: () => setZoom(1) }, '＋'),
-      h('button', { class: 'tb', onclick: async () => {
+      h('div', { class: 'dzoom dkeep', 'data-sec': 'view' }, h('span', { class: 'small muted' }, '확대'), h('button', { class: 'tb', 'aria-label': '축소', onclick: () => setZoom(-1) }, '－'), zoomLab,
+      h('button', { class: 'tb', 'aria-label': '확대', onclick: () => setZoom(1) }, '＋')),
+      h('button', { class: 'tb', 'data-sec': 'help', onclick: async () => {
         const pt = PT(); if (!pt) return;
         const rs = rStart(pt.chart), re = rs + span(pt.chart) - 1;
         const n = await askNumber(`몇 단으로 이동할까요? (${rs}~${re})`, Math.min(pt.cur, re), rs, re);
         if (n) { pt.cur = n; touch(P()); refresh(true); }
       } }, '단 이동'),
-      h('button', { class: 'tb', onclick: () => scrollToRow(true) }, '현재 단 보기'));
+      h('button', { class: 'tb', 'data-sec': 'view', onclick: () => scrollToRow(true) }, '현재 단 보기'));
     inner = h('div', { class: 'chartinner' });
     tint = h('div', { class: 'tint' }); hl = h('div', { class: 'hl' });
     mlayer = h('div', { class: 'mlayer' });
@@ -1020,7 +1108,7 @@ function buildTracker(p, part, host) {
     cardsBox = h('div', { class: 'cards' }); tmain.append(cardsBox);
   }
   tools.push(histBtn, setBtn, resetBtn);
-  curUI.tools.replaceChildren(...tools);
+  curUI.items = tools;
 
   async function loadSplit(pt) {
     const ch = pt.chart, reg = dispRegion(ch), R = ranges(ch), sy = clamp(ch.split.y == null ? .5 : ch.split.y, .05, .95), ft = !!ch.fromTop;
@@ -1083,15 +1171,14 @@ function buildTracker(p, part, host) {
       });
     } else boxes = null;
     inner.prepend(canvas); chartWrap.querySelector('.loading')?.remove(); inner.hidden = false;
-    ar = canvas.width / canvas.height; if (!m) { placeBox(); renderMarkers(); } layoutChart(); scrollToRow(false);
+    ar = canvas.width / canvas.height; if (!m) { placeBox(); renderMarkers(); } if (!inkSvg) setupInk(); inner.append(inkSvg); renderInk(); layoutChart(); scrollToRow(false);
   }
   function paintBox(b, r) {
     const N = b.r.rows, fromTop = b.r.fromTop;
     b.hl.hidden = r > N || r < 1; b.done.hidden = r <= N;
-    const idx = fromTop ? r - 1 : N - r;
-    b.hl.style.top = (idx / N * 100) + '%'; b.hl.style.height = (100 / N) + '%';
-    const dn = clamp(r - 1, 0, N);
-    b.tint.style.height = (dn / N * 100) + '%'; b.tint.style.top = fromTop ? '0' : 'auto'; b.tint.style.bottom = fromTop ? 'auto' : '0';
+    if (r >= 1 && r <= N) { const [t0, hh] = rowBand(b.r, N, fromTop, r); b.hl.style.top = (t0 * 100) + '%'; b.hl.style.height = (hh * 100) + '%'; }
+    const [d0, dh] = doneBand(b.r, N, fromTop, clamp(r - 1, 0, N));
+    b.tint.style.top = (d0 * 100) + '%'; b.tint.style.bottom = 'auto'; b.tint.style.height = (dh * 100) + '%';
   }
   function renderShapes() {
     const pt = PT(); if (!pt || !svg || inner.hidden) return;
@@ -1222,11 +1309,9 @@ function buildTracker(p, part, host) {
     if (!hl) return;
     const N = pt.chart.rows, r = pt.cur - rStart(pt.chart) + 1, fromTop = pt.chart.fromTop;
     hl.hidden = r > N || r < 1;
-    const idx = fromTop ? r - 1 : N - r;
-    hl.style.top = (idx / N * 100) + '%'; hl.style.height = (100 / N) + '%';
-    const dn = clamp(r - 1, 0, N);
-    tint.style.height = (dn / N * 100) + '%';
-    tint.style.top = fromTop ? '0' : 'auto'; tint.style.bottom = fromTop ? 'auto' : '0';
+    if (r >= 1 && r <= N) { const [t0, hh] = rowBand(pt.chart, N, fromTop, r); hl.style.top = (t0 * 100) + '%'; hl.style.height = (hh * 100) + '%'; }
+    const [d0, dh] = doneBand(pt.chart, N, fromTop, clamp(r - 1, 0, N));
+    tint.style.top = (d0 * 100) + '%'; tint.style.bottom = 'auto'; tint.style.height = (dh * 100) + '%';
   }
   function scrollToRow(smooth) {
     if (free) {
@@ -1257,6 +1342,14 @@ function buildTracker(p, part, host) {
     }));
     if (scrollCur) cardsBox.querySelector('.tcard.cur')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
+  /* 차트와 함께 넣은 서술: 지금 단 줄을 강조하고, 차트와 같이 넘어가요 */
+  function renderNotes(r, fin, scroll) {
+    const pt = PT(); if (!noteBox || !pt || !pt.text || !pt.text.lines) return;
+    noteBox.replaceChildren(h('div', { class: 'nhead' }, '서술'), ...pt.text.lines.map(L => h('section', { class: 'tcard' + (!fin && r >= L.a && r <= L.b ? ' cur' : '') + ((fin || r > L.b) ? ' past' : '') },
+      h('div', { class: 'thead' }, (L.a === L.b ? `${L.a}단` : `${L.a}~${L.b}단`) + (L.s ? ` · ${L.s}코` : '')), h('div', { class: 'tbody' }, L.t || '(내용 없음)'))));
+    const cur = noteBox.querySelector('.tcard.cur');
+    if (cur) { const top = cur.offsetTop - noteBox.offsetTop - 8; if (scroll !== false) noteBox.scrollTo ? noteBox.scrollTo({ top, behavior: 'smooth' }) : (noteBox.scrollTop = top); }
+  }
   function refresh(scroll) {
     const pt = PT(); if (!pt) return;
     const tot = total(pt), r = currentRow(pt), rs0 = pt.kind === 'chart' ? rStart(pt.chart) : 1, fin = !Number.isFinite(r) || (pt.kind === 'chart' && r - rs0 + 1 > tot);
@@ -1279,7 +1372,8 @@ function buildTracker(p, part, host) {
         if (!await askConfirm(`${rb.from}~${rb.to}단 반복을 여기서 끝낼까요? 다음 단부터 이어서 떠요.`, '반복 끝내기')) return;
         const q = PT(); q.rcEnd = Object.assign({}, q.rcEnd, { [rb.id]: true }); if (q.kind === 'chart') q.cur = rb.to + 1; touch(P()); refresh(true); } }, '반복 끝내기') : null].filter(Boolean));
     }
-    c3.hidden = !infos.length && !notes.length; c3.replaceChildren(...infos.map(t => h('div', {}, t.tag || '', infos.length > 1 ? `${t.st}코 · ` : '', t.delta ? `(${t.delta > 0 ? '늘림 +' : '줄임 '}${t.delta}) ` : '', t.text)), ...notes.map(L => h('div', { class: 'note' }, h('b', {}, '서술 · '), L.t.replace(/\n/g, ' '))));
+    c3.hidden = !infos.length; c3.replaceChildren(...infos.map(t => h('div', {}, t.tag || '', infos.length > 1 ? `${t.st}코 · ` : '', t.delta ? `(${t.delta > 0 ? '늘림 +' : '줄임 '}${t.delta}) ` : '', t.text)));
+    renderNotes(r, fin, scroll);
     c3.onclick = () => modal(`${r}단 뜨는 법`, [...notes.map(L => h('p', { style: 'white-space:pre-wrap' }, h('b', {}, `서술 (${L.a === L.b ? L.a + '단' : L.a + '~' + L.b + '단'}) `), L.t)), ...infos.map(t => h('p', {}, (t.tag ? h('b', {}, t.tag) : ''), `총 ${t.st}코 · `, t.text, t.delta ? ` (콧수 ${t.delta > 0 ? '+' : ''}${t.delta})` : ''))], [{ label: '닫기', cls: 'pri', val: null }]);
     const le = lastLog(pt);
     ctx.lastT = le ? le.t : null; ctx.relEl = null; c2.replaceChildren();
@@ -1336,7 +1430,7 @@ function buildTracker(p, part, host) {
       let looped = false; if (b && cur + 1 < repP(b) && textRows(pt).filter(x => x >= b.from && x <= b.to).every(x => doneMap(pt).has(x))) { pt.rc = Object.assign({}, pt.rc, { [b.id]: cur + 1 }); looped = true; }
       touch(P()); refresh(false); toast(`${r}단 체크` + (looped ? ` · ${repLabel(pt, b)} 시작` : ` · ${fmtTime(e.t, true)}`)); }
   }
-  host.append(...[tipBanner('knit.tip.tracker', '▶는 다음 단, ◀는 되돌리기예요. 차트 칸을 누르면 기호 설명이 뜨고, 아래 글 풀이는 좌우로 밀어서 볼 수 있어요.'), mbar, tmain, bottom].filter(Boolean));
+  host.append(...[tipBanner('knit.tip.tracker', '▶는 다음 단, ◀는 되돌리기예요. 차트 칸을 누르면 기호 설명이 떠요. 마커링·확대·그림 그리기·설정은 오른쪽 위 ☰ 메뉴에 있어요.'), mbar, dbar, tmain, bottom].filter(Boolean));
   refresh(false);
   if (!isChart) setTimeout(() => cardsBox.querySelector('.tcard.cur')?.scrollIntoView({ block: 'center' }), 50);
   ctx.refresh = refresh;
@@ -1504,7 +1598,7 @@ function openSetup(pid, partId) {
     h('button', { class: 'btn sm', type: 'button', 'aria-label': '확대', onclick: () => setCZ(1) }, '＋')));
   const freeSeg = seg([[false, '격자 자동'], [true, '직접 그리기']], () => !!d.chart.free, v => { d.chart.free = v; vis(); drawGrid(); });
   const freeField = h('div', { class: 'field' }, h('label', {}, '하이라이트 방식'), freeSeg, h('p', { class: 'hint' }, '격자 자동은 네모 칸 차트용이에요. 직접 그리기는 저장한 뒤 도안 화면의 ‘하이라이트 편집’에서 단마다 모양을 그려요(코바늘 차트 등). 분홍 범위는 하이라이트를 그리는 구간, ‘차트 밖도 같이 보기’의 파랑 범위는 함께 보여 줄 차트 내용이에요.'));
-  const helpBox = h('p', { class: 'hint', hidden: true }, '가장자리 막대나 모서리를 끌면 크기가 바뀌고, 범위 안쪽을 끌면 범위 전체가 움직여요. 범위 바깥을 끌면 도안이 움직이고, 두 손가락으로 확대·축소해요(컴퓨터는 －/＋ 버튼이나 Ctrl+휠). 단 번호·범례는 빼고 차트 칸만 감싸 주세요. ‘차트 밖도 같이 보기’를 켜면 파랑 범위로 유의사항 같은 주변 부분도 배경처럼 보여요. 체크는 분홍 범위에서만 돼요.');
+  const helpBox = h('p', { class: 'hint', hidden: true }, '가장자리 막대나 모서리를 끌면 크기가 바뀌고, 범위 안쪽을 끌면 범위 전체가 움직여요. 범위 바깥을 끌면 도안이 움직이고, 두 손가락으로 확대·축소해요(컴퓨터는 －/＋ 버튼이나 Ctrl+휠). 단 번호·범례는 빼고 차트 칸만 감싸 주세요. ‘차트 밖도 같이 보기’를 켜면 파랑 범위로 유의사항 같은 주변 부분도 배경처럼 보여요. 체크는 분홍 범위에서만 돼요. 💡 꿀팁: PDF 속 서술 도안도 분홍 범위로 글 부분을 감싸고, 끝 단에 줄 수를 넣고, 시작 단 위치를 ‘맨 위’로 두면 위에서부터 한 줄씩 칠하며 셀 수 있어요.');
   const helpLine = h('p', { class: 'hint' }, '분홍 범위를 차트 칸 바깥 테두리에 맞춰 주세요.', h('button', { class: 'qbtn', type: 'button', 'aria-label': '범위 잡는 방법 자세히 보기', onclick: () => { helpBox.hidden = !helpBox.hidden; } }, '?'));
   const rangeBar = h('div', { class: 'pager', style: 'margin-bottom:8px' });
   const multiHint = h('p', { class: 'hint' });
@@ -1531,7 +1625,7 @@ function openSetup(pid, partId) {
     sel = clamp(k, 0, d.chart.extra.length);
     setEditing('crop'); viewTools.hidden = sel > 0;
     rsIn.value = E().rowStart; reIn.value = E().rowEnd; rsIn.disabled = d.chart.multi === 'seq' && sel > 0;
-    fromSeg.paint(); multiSeg.paint(); shortSeg.paint(); updSym(); updSplit(); syncRows(); renderRangeBar(); loadPage();
+    fromSeg.paint(); multiSeg.paint(); shortSeg.paint(); freeSeg.paint(); updSym(); updSplit(); syncRows(); renderRangeBar(); loadPage();
   }
   function addRange() {
     const last = d.chart.extra.length ? d.chart.extra[d.chart.extra.length - 1] : d.chart;
@@ -1608,7 +1702,8 @@ function openSetup(pid, partId) {
   }
   function drawGrid() {
     recalcCols(); const n = clamp(E().rows || 0, 0, 400), cx = clamp(colsEff(d.chart) || 0, 0, 300); let s = '';
-    for (let i = 1; i < n; i++) s += `<line class="gl${i % 5 === 0 ? ' g5' : ''}" x1="0" x2="100" y1="${i / n * 100}" y2="${i / n * 100}"/>`;
+    const LL = okLines(E()) ? E().lines : null;
+    for (let i = 1; i < n; i++) { const y = LL ? LL[i] * 100 : i / n * 100; s += `<line class="gl${i % 5 === 0 ? ' g5' : ''}" x1="0" x2="100" y1="${y}" y2="${y}"/>`; }
     for (let j = 1; j < 0; j++) s += `<line class="gv${j % 5 === 0 ? ' g5' : ''}" x1="${j / cx * 100}" x2="${j / cx * 100}" y1="0" y2="100"/>`;
     gridSvg.innerHTML = d.chart.free ? '' : s;
     rowOne.hidden = !!d.chart.free; rowOne.textContent = (d.chart.extra.length ? `범위 ${sel + 1} · ` : '') + (E().rowStart || 1) + '단'; rowOne.style.top = E().fromTop ? '2px' : 'auto'; rowOne.style.bottom = E().fromTop ? 'auto' : '2px';
@@ -1697,7 +1792,7 @@ function openSetup(pid, partId) {
     sumEl.textContent = ls.length ? `인식된 줄 ${ls.length}개 · 총 ${rows.size}단` : '아직 인식된 단이 없어요.';
     tagsEl.replaceChildren(...ls.slice(0, 40).map(L => h('span', { class: 'tag' }, L.a === L.b ? `${L.a}단` : `${L.a}~${L.b}단`)));
   }
-  function vis() { rangeBar.hidden = !!d.chart.free; if (d.chart.free && sel > 0) selectRange(0); freeField.hidden = d.kind !== 'chart'; tabBtn2.textContent = d.kind === 'text' ? '글 입력' : '범위 설정'; viewTools.hidden = sel > 0; if (fromSeg.parentElement) fromSeg.parentElement.hidden = !!d.chart.free; chartSec.hidden = d.kind !== 'chart'; textSec.hidden = false; tabBtn3.hidden = d.kind !== 'chart'; if (d.kind === 'chart') { if (textSec.parentElement !== pane3) pane3.append(textHint3, textSec); } else if (textSec.parentElement !== pane2) { textHint3.remove(); pane2.append(textSec); } if (d.kind !== 'chart' && tab === 3) setTab(2); firstField.hidden = d.mode !== 'flat'; }
+  function vis() { rangeBar.hidden = !!d.chart.free; if (d.chart.free && sel > 0) selectRange(0); freeField.hidden = d.kind !== 'chart'; tabBtn2.textContent = d.kind === 'text' ? '글 입력' : '범위 설정'; viewTools.hidden = sel > 0; if (fromSeg.parentElement) fromSeg.parentElement.hidden = !!d.chart.free; chartSec.hidden = d.kind !== 'chart'; textSec.hidden = false; tabBtn3.hidden = true; if (d.kind === 'chart') { if (textSec.parentElement !== pane3) pane3.append(textHint3, textSec); } else if (textSec.parentElement !== pane2) { textHint3.remove(); pane2.append(textSec); } if (d.kind !== 'chart' && tab === 3) setTab(2); firstField.hidden = d.mode !== 'flat'; }
 
   async function save() {
     showErr('');
@@ -1723,7 +1818,6 @@ function openSetup(pid, partId) {
       d.text.lines = parseText(d.text.raw, d.needle === 'crochet');
       if (!d.text.lines.length) { setTab(2); return showErr('단 번호가 있는 줄을 찾지 못했어요. “1단: …” 형식으로 적어 주세요.'); }
     }
-    if (d.kind === 'chart' && d.chart.free) d.chart.view = null;
     if (d.kind === 'chart' && d.chart.view) { const c = d.chart.crop, v = d.chart.view, x0 = Math.min(c.x, v.x), y0 = Math.min(c.y, v.y), x1 = Math.max(c.x + c.w, v.x + v.w), y1 = Math.max(c.y + c.h, v.y + v.h); d.chart.view = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; }
     if (exist && P.parts.find(x => x.id === partId)) {
       const t = P.parts.find(x => x.id === partId);
@@ -1837,7 +1931,7 @@ function buildPrep(p, part, host) {
       h('section', { class: 'tcard' }, h('div', { class: 'thead' }, '내 사이즈 코 수'), inp, pr.hint ? h('div', { class: 'tbody', style: 'margin-top:8px;font-size:15px' }, pr.hint) : null),
       h('section', { class: 'tcard' }, h('div', { class: 'thead' }, '유의사항'), ...notes));
   }
-  curUI.tools.replaceChildren(h('button', { class: 'tb', onclick: () => openPrep(p.id, part.id) }, '설정'));
+  curUI.items = [h('button', { class: 'tb', 'data-sec': 'set', onclick: () => openPrep(p.id, part.id) }, '설정')];
   host.append(h('div', { class: 'tmain' }, banner, body), h('div', { class: 'bottom' }, prevBtn, nextBtn));
   render();
 }
@@ -2113,6 +2207,31 @@ async function showSymbol(id) {
   if (r === 'edit') { await editSymbol(x); route(); }
 }
 
+/* ---------- 메뉴 (사이드바) ---------- */
+function openDrawer(p) {
+  const old = $('.drawerwrap'); if (old) { old.remove(); return; }
+  const part = getPart(p), ch = part && part.kind === 'chart' ? part.chart : null;
+  const wrap = h('div', { class: 'drawerwrap' }), close = () => { wrap.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = e => { if (e.key === 'Escape') close(); }; document.addEventListener('keydown', onKey);
+  const items = (curUI && curUI.items) || [], by = k => items.filter(b => b.dataset && b.dataset.sec === k);
+  const btn = (label, fn) => h('button', { class: 'tb', type: 'button', onclick: fn }, label);
+  const sw = (label, on, disabled, fn) => h('button', { class: 'dsw', type: 'button', role: 'switch', 'aria-checked': String(on), disabled: disabled || null, onclick: fn }, h('span', {}, label), h('i', { class: 'knob' + (on ? ' on' : '') }));
+  const sec = (title, kids) => { kids = kids.filter(Boolean); return kids.length ? h('section', { class: 'dsec' }, h('h3', {}, title), ...kids) : null; };
+  const viewToggles = ch ? [
+    sw('차트 밖도 같이 보기', !!ch.view, false, () => { if (ch.view) { ch.viewSaved = ch.view; ch.view = null; } else { const c = ch.crop, x = Math.max(0, c.x - .02), y = Math.max(0, c.y - .02); ch.view = ch.viewSaved || { x, y, w: Math.min(1 - x, c.w + .04), h: Math.min(1 - y, c.h + .15) }; } chartCache.clear(); touch(p); close(); route(); }),
+    sw('세로로 긴 차트 나눠 보기', isSplit(ch), !!ch.free || multiOf(ch) === 'seq', () => { ch.split = Object.assign({ y: .5 }, ch.split, { on: !isSplit(ch) }); chartCache.clear(); touch(p); close(); route(); if (isSplit(ch)) toast('나누는 위치는 부위 설정 › 차트에서 점선으로 정해요'); })
+  ] : [];
+  const panel = h('aside', { class: 'drawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': '메뉴' },
+    h('div', { class: 'dhead' }, h('b', {}, part ? part.name : p.name), h('button', { class: 'icon', type: 'button', 'aria-label': '메뉴 닫기', onclick: close }, '✕')),
+    sec('보기', [...viewToggles, ...by('view')]),
+    sec('도우미', by('help')),
+    sec('기록', by('log')),
+    sec('설정', [...by('set'), btn('프로젝트 메뉴 (도안 파일 · 백업 · 삭제)', () => { close(); openMenu(p.id); })]),
+    sec('도움말', [btn('사용법 다시 보기', () => { close(); openTour(); })]));
+  panel.addEventListener('click', e => { const b = e.target.closest('button'); if (b && !b.closest('.dkeep') && !b.classList.contains('dsw') && b.getAttribute('aria-label') !== '메뉴 닫기') setTimeout(close, 0); });
+  wrap.append(h('div', { class: 'drawerscrim', onclick: close }), panel); document.body.append(wrap);
+  panel.querySelector('button')?.focus();
+}
 /* ---------- 사용법 안내 (처음 한 번) ---------- */
 const TOUR_KEY = 'knit.tour.v1';
 const seen = k => { try { return !!localStorage.getItem(k); } catch (e) { return true; } };
@@ -2149,7 +2268,7 @@ function tourArt(n) {
 const TOUR = [
   ['도안을 올려요', '“새 프로젝트”에서 PDF로 시작하거나 사진을 찍어서 시작해요. 사진은 여러 장 골라도 되고, 도안은 내 계정에 저장돼서 다른 기기에서도 열려요.'],
   ['차트 범위를 맞춰요', '부위를 추가하고 “범위 설정” 탭에서 분홍 범위를 차트 칸 테두리에 맞춰요. 안쪽을 끌면 이동, 모서리와 가장자리를 끌면 크기가 바뀌어요. 시작 단·끝 단도 넣어 주세요.'],
-  ['▶로 한 단씩 세요', '▶를 누를 때마다 다음 단에 형광펜이 칠해지고, 뜬 단은 옅은 색으로 남아요. 잘못 눌렀으면 ◀로 되돌려요. 단 번호 옆에 콧수도 보여요.'],
+  ['▶로 한 단씩 세요', '▶를 누를 때마다 다음 단에 형광펜이 칠해지고, 뜬 단은 옅은 색으로 남아요. 잘못 눌렀으면 ◀로 되돌려요. 마커링, 확대, 나눠 보기, 설정은 오른쪽 위 ☰ 메뉴에 모아 두었어요.'],
   ['기호를 알려 주면 글로 풀어 줘요', '“기호 인식하기”를 누르고 모양마다 기호를 골라 주면, 단마다 “안 2 · 꼬아 겉 1 · C4B (4코)”처럼 풀어 줘요. 차트 칸을 누르면 그 기호 뜨는 법이 떠요. 반복 구간, 나눠 보기, 범위 여러 개도 부위 설정에서 정할 수 있어요.']
 ];
 function openTour() {

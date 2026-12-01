@@ -45,6 +45,20 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 .partbtn .pn{font-weight:700;font-size:15px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ttools{flex:1;min-width:0;display:flex;gap:6px;align-items:center;overflow-x:auto;scrollbar-width:none;padding:2px 2px}
 .ttools::-webkit-scrollbar{display:none}
+.hbarwrap{position:relative}
+.hpop{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;background:var(--card);border-bottom:1px solid var(--line);box-shadow:0 6px 14px rgba(0,0,0,.08)}
+.hpop .wedgewrap{position:relative;flex:1;min-width:160px;max-width:420px;height:40px}
+.hpop .wedgewrap::before{content:'';position:absolute;left:4px;right:4px;top:7px;bottom:7px;background:#D9D2C8;clip-path:polygon(0 46%,100% 0,100% 100%,0 54%);pointer-events:none}
+.hpop .wedge{position:relative;width:100%;height:40px;margin:0;-webkit-appearance:none;appearance:none;background:transparent;cursor:pointer}
+.hpop .wedge::-webkit-slider-runnable-track{height:40px;background:transparent}
+.hpop .wedge::-moz-range-track{height:40px;background:transparent}
+.hpop .wedge::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;margin-top:5px;border-radius:50%;background:#fff;border:1.5px solid #bbb;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.hpop .wedge::-moz-range-thumb{width:28px;height:28px;border-radius:50%;background:#fff;border:1.5px solid #bbb;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.dpad{display:grid;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(3,44px);gap:4px}
+.dpad .tb{min-height:44px;padding:0;justify-content:center}
+.dpadside{display:flex;flex-direction:column;gap:8px;max-width:220px}
+.brushprev{width:30px;height:28px;margin-left:4px;vertical-align:middle}
+.brushprev i{width:22px}
 .mbar .small{flex:none;white-space:normal;max-width:5.2em;line-height:1.2;text-align:center}
 .mbar{display:flex;align-items:center;gap:8px;padding:6px 12px;background:var(--accent-soft);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
 .msw{flex:none;width:36px;height:36px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px var(--line);padding:0}
@@ -960,6 +974,17 @@ function shapePath(sh, W, H) {
     const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1, nx = -dy / len * th, ny = dx / len * th;
     return `M${x1 + nx} ${y1 + ny}L${x2 + nx} ${y2 + ny}L${x2 - nx} ${y2 - ny}L${x1 - nx} ${y1 - ny}z`;
   }
+  if (sh.t === 'tri') {
+    const P = [[sh.x + sh.w / 2, sh.y], [sh.x + sh.w, sh.y + sh.h], [sh.x, sh.y + sh.h]].map(([a, b]) => [a * W, b * H]);
+    let d = `M${P[0][0]} ${P[0][1]}L${P[1][0]} ${P[1][1]}L${P[2][0]} ${P[2][1]}z`;
+    if (sh.th && !sh.fill) {
+      const L = (i, j) => Math.hypot(P[i][0] - P[j][0], P[i][1] - P[j][1]), a = L(1, 2), b = L(0, 2), c = L(0, 1), per = a + b + c;
+      const ic = [(a * P[0][0] + b * P[1][0] + c * P[2][0]) / per, (a * P[0][1] + b * P[1][1] + c * P[2][1]) / per];
+      const area = Math.abs((P[1][0] - P[0][0]) * (P[2][1] - P[0][1]) - (P[2][0] - P[0][0]) * (P[1][1] - P[0][1])) / 2, rIn = 2 * area / per, t = sh.th * W;
+      if (rIn > t + 1) { const k = (rIn - t) / rIn, Q = P.map(([x, y]) => [ic[0] + (x - ic[0]) * k, ic[1] + (y - ic[1]) * k]); d += `M${Q[0][0]} ${Q[0][1]}L${Q[1][0]} ${Q[1][1]}L${Q[2][0]} ${Q[2][1]}z`; }
+    }
+    return d;
+  }
   if (sh.t === 'ring') {
     const cx = sh.cx * W, cy = sh.cy * H, r1 = sh.r1 * W, r0 = sh.r0 * W;
     const circ = r => `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`;
@@ -967,8 +992,17 @@ function shapePath(sh, W, H) {
   }
   return '';
 }
+function moveShapes(shapes, o, n) {
+  const X = v => (o.x + v * o.w - n.x) / n.w, Y = v => (o.y + v * o.h - n.y) / n.h, SW = v => v * o.w / n.w, SH = v => v * o.h / n.h;
+  return shapes.map(sh => { const q = Object.assign({}, sh);
+    if (q.t === 'rect' || q.t === 'tri') { q.x = X(sh.x); q.y = Y(sh.y); q.w = SW(sh.w); q.h = SH(sh.h); }
+    else if (q.t === 'band') { q.x1 = X(sh.x1); q.y1 = Y(sh.y1); q.x2 = X(sh.x2); q.y2 = Y(sh.y2); }
+    else { q.cx = X(sh.cx); q.cy = Y(sh.cy); if (q.r0 != null) q.r0 = SW(sh.r0); if (q.r1 != null) q.r1 = SW(sh.r1); }
+    if (q.th != null) q.th = SW(sh.th); return q; });
+}
 const shapeOf = (pt, r) => { const L = pt.shapes || []; for (let i = L.length - 1; i >= 0; i--) if (r >= L[i].a && r <= L[i].b) return L[i]; return null; };
 function shapeCenter(sh) {
+  if (sh.t === 'tri') return { x: sh.x + sh.w / 2, y: sh.y + sh.h * .62 };
   if (sh.t === 'rect') return { x: sh.x + sh.w / 2, y: sh.y + sh.h / 2 };
   if (sh.t === 'band') return { x: (sh.x1 + sh.x2) / 2, y: (sh.y1 + sh.y2) / 2 };
   return { x: sh.cx, y: sh.cy };
@@ -981,12 +1015,12 @@ function carve(list, a, b) {
 function stepShape(sh, dir, ar) {
   const n = { ...sh }; delete n.a; delete n.b;
   const mv = (dx, dy) => {
-    if (n.t === 'rect') { n.x += dx; n.y += dy; }
+    if (n.t === 'rect' || n.t === 'tri') { n.x += dx; n.y += dy; }
     else if (n.t === 'band') { n.x1 += dx; n.x2 += dx; n.y1 += dy; n.y2 += dy; }
   };
   if (n.t === 'ring') { const t = n.r1 - n.r0 > .001 ? n.r1 - n.r0 : n.r1; n.r0 = n.r1; n.r1 = n.r1 + t; return n; }
-  if (dir === 'out') { if (n.t === 'rect' && n.th && !n.fill) { const dx = n.th, dy = n.th * ar; n.x -= dx; n.y -= dy; n.w += 2 * dx; n.h += 2 * dy; } return n; }
-  const sx = n.t === 'rect' ? n.w : n.th, sy = n.t === 'rect' ? n.h : n.th * ar;
+  if (dir === 'out') { if ((n.t === 'rect' || n.t === 'tri') && n.th && !n.fill) { const dx = n.th, dy = n.th * ar; n.x -= dx; n.y -= dy; n.w += 2 * dx; n.h += 2 * dy; } return n; }
+  const sx = (n.t === 'rect' || n.t === 'tri') ? n.w : n.th, sy = (n.t === 'rect' || n.t === 'tri') ? n.h : n.th * ar;
   if (dir === 'up') mv(0, -sy); else if (dir === 'down') mv(0, sy); else if (dir === 'left') mv(-sx, 0); else if (dir === 'right') mv(sx, 0);
   return n;
 }
@@ -997,8 +1031,10 @@ function buildTracker(p, part, host) {
   const free = isChart && !!part.chart.free;
   let svg, elayer, ar = .7, draft = null;
   const ed = { on: false, tool: 'rect', row: 1, end: 1, thick: .03, draw: true, fill: false };
+  if (free && part.chart.view) { if (part.shapes && part.shapes.length) part.shapes = moveShapes(part.shapes, part.chart.crop, part.chart.view); part.chart.crop = part.chart.view; part.chart.view = null; touch(p); }
   const rEnd = pt => rStart(pt.chart) + span(pt.chart) - 1;
-  let rowLab, endIn, nIn, thLab, drawBtn, fillBtn; const toolBtns = {};
+  const syncFreeRows = pt => { const rs = rStart(pt.chart), mx = Math.max(rs, ...(pt.shapes || []).map(x => x.b)); pt.chart.rows = mx - rs + 1; pt.chart.rowEnd = mx; };
+  let rowLab, endIn, nIn, thLab, drawBtn, fillBtn, shapeBtn, hpop = null, thPrev = false; const toolBtns = {};
   const ctx = T = { pid: p.id, partId: part.id, markEdit: false, markColor: 1, relEl: null, lastT: null };
   const P = () => projects[ctx.pid], PT = () => P() && P().parts.find(x => x.id === ctx.partId);
   const barI = curUI.prog;
@@ -1217,6 +1253,7 @@ function buildTracker(p, part, host) {
         const c = shapeCenter(s), t = svgEl('text', { x: c.x * W, y: c.y * H, 'font-size': 34, 'font-weight': 700, 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: sel ? '#6B4E00' : '#555', stroke: '#fff', 'stroke-width': 6, 'paint-order': 'stroke' });
         t.textContent = s.a === s.b ? `${s.a}` : `${s.a}~${s.b}`; kids.push(t);
       });
+      if (thPrev && !shapeOf(pt, ed.row)) { const bb2 = cbox.getBoundingClientRect(), wr = chartWrap ? chartWrap.getBoundingClientRect() : bb2, cy = clamp(((wr.top + wr.bottom) / 2 - bb2.top) / bb2.height, .05, .95), cx = clamp(((wr.left + wr.right) / 2 - bb2.left) / bb2.width, .2, .8); kids.push(svgEl('path', { d: shapePath({ t: 'band', x1: cx - .18, y1: cy, x2: cx + .18, y2: cy, th: ed.thick }, W, H), fill: 'rgba(255,222,0,.55)', stroke: '#C89600', 'stroke-width': 1.5, 'stroke-dasharray': '5 4', 'vector-effect': 'non-scaling-stroke' })); }
       if (draft) kids.push(svgEl('path', { d: shapePath(draft, W, H), fill: 'rgba(224,51,107,.25)', stroke: '#E0336B', 'stroke-width': 2, 'stroke-dasharray': '6 4', 'vector-effect': 'non-scaling-stroke', 'fill-rule': 'evenodd' }));
     }
     svg.replaceChildren(...kids);
@@ -1224,17 +1261,17 @@ function buildTracker(p, part, host) {
   function updHbar() {
     const pt = PT(); if (!pt || !rowLab) return;
     rowLab.textContent = `${ed.row}단` + (shapeOf(pt, ed.row) ? ' ✓' : '');
-    endIn.value = ed.end; { const bh = cbox ? cbox.getBoundingClientRect().height : 0, px = Math.max(2, ed.thick * (bh || 300)); const bar = thLab.firstChild; bar.style.height = Math.min(px, 40) + 'px'; thLab.title = `지금 두께 약 ${Math.round(px)}px`; if (ghost) ghost.style.height = px + 'px'; }
-    Object.entries(toolBtns).forEach(([k, b]) => b.classList.toggle('on', k === ed.tool));
+    endIn.value = ed.end; { const bw = cbox ? cbox.getBoundingClientRect().width : 0, px = Math.max(2, ed.thick * (bw || 300)); thLab.firstChild.style.height = Math.min(px, 22) + 'px'; }
+    shapeBtn.textContent = '모양: ' + ({ band: '직선', rect: '사각형', ring: '원형', tri: '삼각형' }[ed.tool] || '사각형') + ' ▾';
     fillBtn.classList.toggle('on', ed.fill);
-    drawBtn.textContent = ed.draw ? '✋ 스크롤하기' : '✏️ 그리기';
     if (elayer) elayer.hidden = !(ed.on && ed.draw);
     renderShapes();
   }
   function toggleHl(on) {
     const pt = PT(); if (!pt) return;
     ed.on = on; markBtn.classList.toggle('on', on); mbar.hidden = !on;
-    if (on) { const rs = rStart(pt.chart), re = rEnd(pt); ed.row = clamp(pt.cur, rs, re); ed.end = ed.row; }
+    if (on) { const rs = rStart(pt.chart), re = rEnd(pt); ed.row = clamp(pt.cur, rs, re + 1); ed.end = ed.row; }
+    if (!on && hpop) hpop.hidden = true;
     updHbar();
   }
   function setupEdit() {
@@ -1243,14 +1280,21 @@ function buildTracker(p, part, host) {
     const make = (p0, p1, rc) => {
       if (ed.tool === 'rect') return { t: 'rect', x: Math.min(p0.x, p1.x), y: Math.min(p0.y, p1.y), w: Math.abs(p1.x - p0.x), h: Math.abs(p1.y - p0.y), ...(ed.fill ? { fill: true } : { th: ed.thick }) };
       if (ed.tool === 'band') return { t: 'band', x1: p0.x, y1: p0.y, x2: p1.x, y2: p1.y, th: ed.thick };
+      if (ed.tool === 'tri') return { t: 'tri', x: Math.min(p0.x, p1.x), y: Math.min(p0.y, p1.y), w: Math.abs(p1.x - p0.x), h: Math.abs(p1.y - p0.y), ...(ed.fill ? { fill: true } : { th: ed.thick }) };
       const pt = PT(), prev = pt && shapeOf(pt, ed.row - 1);
       let cx = p0.x, cy = p0.y, r0 = 0;
       if (prev && prev.t === 'ring' && Math.hypot((prev.cx - cx) * rc.width, (prev.cy - cy) * rc.height) < 30) { cx = prev.cx; cy = prev.cy; }
       const r1 = Math.hypot((p1.x - cx) * rc.width, (p1.y - cy) * rc.height) / rc.width;
       return { t: 'ring', cx, cy, r0: ed.fill ? 0 : Math.max(0, r1 - ed.thick), r1 };
     };
-    const valid = (sh, rc) => sh.t === 'rect' ? (sh.w * rc.width > 8 && sh.h * rc.height > 8) : sh.t === 'band' ? Math.hypot((sh.x2 - sh.x1) * rc.width, (sh.y2 - sh.y1) * rc.height) > 12 : (sh.r1 - sh.r0) * rc.width > 4;
-    elayer.addEventListener('pointerdown', e => { if (!ed.on || !ed.draw) return; const p = pos(e); st = p; draft = make(p, p, p.rc); if (elayer.setPointerCapture) elayer.setPointerCapture(e.pointerId); e.preventDefault(); renderShapes(); });
+    const valid = (sh, rc) => (sh.t === 'rect' || sh.t === 'tri') ? (sh.w * rc.width > 8 && sh.h * rc.height > 8) : sh.t === 'band' ? Math.hypot((sh.x2 - sh.x1) * rc.width, (sh.y2 - sh.y1) * rc.height) > 12 : (sh.r1 - sh.r0) * rc.width > 4;
+    const fingers = new Map(); let panMid = null;
+    const mid = () => { const v = [...fingers.values()]; return { x: (v[0].x + v[1].x) / 2, y: (v[0].y + v[1].y) / 2 }; };
+    elayer.addEventListener('pointerdown', e => { fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (fingers.size >= 2) { st = null; draft = null; panMid = mid(); renderShapes(); } }, true);
+    elayer.addEventListener('pointermove', e => { if (!fingers.has(e.pointerId)) return; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (fingers.size >= 2 && panMid) { const m = mid(); if (chartWrap) chartWrap.scrollLeft -= m.x - panMid.x; tmain.scrollTop -= m.y - panMid.y; panMid = m; e.stopImmediatePropagation(); } }, true);
+    const lift = e => { fingers.delete(e.pointerId); if (fingers.size < 2) panMid = null; };
+    elayer.addEventListener('pointerup', lift, true); elayer.addEventListener('pointercancel', lift, true);
+    elayer.addEventListener('pointerdown', e => { if (!ed.on || !ed.draw || fingers.size >= 2) return; const p = pos(e); st = p; draft = make(p, p, p.rc); if (elayer.setPointerCapture) elayer.setPointerCapture(e.pointerId); e.preventDefault(); renderShapes(); });
     elayer.addEventListener('pointermove', e => { if (!st) return; const p = pos(e); draft = make(st, p, p.rc); renderShapes(); });
     elayer.addEventListener('pointerup', e => {
       if (!st) return; const p = pos(e), sh = make(st, p, p.rc); st = null; draft = null;
@@ -1260,43 +1304,59 @@ function buildTracker(p, part, host) {
   }
   function commit(sh) {
     const pt = PT(); if (!pt) return;
-    const a = ed.row, b = clamp(Math.max(ed.end || a, a), a, rEnd(pt));
+    const a = ed.row, b = Math.max(ed.end || a, a);
     pt.shapes = carve(pt.shapes || [], a, b); pt.shapes.push({ a, b, ...sh });
-    touch(P()); updHbar(); renderShapes(); toast(`${a === b ? a + '단' : a + '~' + b + '단'} 모양을 저장했어요 · 다음 단은 ▶를 눌러 넘어가요`);
+    syncFreeRows(pt); touch(P()); updHbar(); renderShapes(); toast(`${a === b ? a + '단' : a + '~' + b + '단'} 모양을 저장했어요 · 다음 단은 ▶를 눌러 넘어가요`);
   }
   function cloneRow(dir) {
     const pt = PT(); if (!pt) return;
     const src = shapeOf(pt, ed.row); if (!src) { toast('먼저 이 단의 모양을 그려 주세요'); return; }
-    const n = clamp(parseInt(nIn.value, 10) || 1, 1, 99), re = rEnd(pt);
+    const n = clamp(parseInt(nIn.value, 10) || 1, 1, 99), re = 9999;
     let cur = src, row = src.b, made = 0;
     for (let i = 0; i < n && row + 1 <= re; i++) {
       const nx = stepShape(cur, dir, ar); row += 1;
       pt.shapes = carve(pt.shapes || [], row, row); pt.shapes.push({ ...nx, a: row, b: row }); cur = nx; made++;
     }
     if (!made) { toast('더 만들 단이 없어요'); return; }
-    touch(P()); ed.row = row; ed.end = row; updHbar();
+    syncFreeRows(pt); touch(P()); ed.row = row; ed.end = row; updHbar();
   }
   function buildHbar() {
     const pt0 = PT();
-    ed.row = clamp(pt0.cur, rStart(pt0.chart), rEnd(pt0)); ed.end = ed.row;
-    const stepRow = d => { const pt = PT(); ed.row = clamp(ed.row + d, rStart(pt.chart), rEnd(pt)); ed.end = ed.row; updHbar(); };
-    rowLab = h('b', { style: 'min-width:70px;text-align:center;white-space:nowrap' });
-    endIn = h('input', { class: 'inp', type: 'number', inputmode: 'numeric', 'aria-label': '같은 모양으로 묶을 마지막 단', style: 'width:64px;min-height:36px;padding:2px 6px', onchange: e => { const v = parseInt(e.target.value, 10); ed.end = Number.isFinite(v) ? clamp(v, ed.row, rEnd(PT())) : ed.row; updHbar(); } });
-    nIn = h('input', { class: 'inp', type: 'number', inputmode: 'numeric', value: 1, min: 1, max: 99, 'aria-label': '복제 횟수', style: 'width:56px;min-height:36px;padding:2px 6px' });
-    thLab = h('span', { class: 'brushprev', title: '지금 두께', 'aria-label': '지금 두께 미리보기' }, h('i'));
-    [['band', '띠(직선)'], ['rect', '사각형 띠'], ['ring', '원형 띠']].forEach(([k, l]) => { toolBtns[k] = h('button', { class: 'tb', onclick: () => { ed.tool = k; updHbar(); } }, l); });
-    drawBtn = h('button', { class: 'tb', onclick: () => { ed.draw = !ed.draw; updHbar(); } });
-    fillBtn = h('button', { class: 'tb', onclick: () => { ed.fill = !ed.fill; updHbar(); } }, '속 채우기');
-    const T1 = (l, fn, a) => h('button', { class: 'tb', 'aria-label': a || l, onclick: fn }, l), sep = () => h('i', { class: 'hbar-sep' });
-    return h('div', { class: 'mbar', hidden: true },
+    ed.row = clamp(pt0.cur, rStart(pt0.chart), rEnd(pt0) + 1); ed.end = ed.row; ed.draw = true;
+    const stepRow = d => { const pt = PT(); ed.row = clamp(ed.row + d, rStart(pt.chart), rEnd(pt) + 1); ed.end = ed.row; updHbar(); };
+    rowLab = h('b', { style: 'min-width:64px;text-align:center;white-space:nowrap' });
+    endIn = h('input', { class: 'inp', type: 'number', inputmode: 'numeric', 'aria-label': '같은 모양으로 묶을 마지막 단', style: 'width:60px;min-height:36px;padding:2px 6px', onchange: e => { const v = parseInt(e.target.value, 10); ed.end = Number.isFinite(v) ? Math.max(v, ed.row) : ed.row; updHbar(); } });
+    nIn = h('input', { class: 'inp', type: 'number', inputmode: 'numeric', value: 1, min: 1, max: 99, 'aria-label': '복제 횟수', style: 'width:56px;min-height:40px;padding:2px 6px' });
+    thLab = h('span', { class: 'brushprev', 'aria-hidden': 'true' }, h('i'));
+    const SHAPES = [['band', '직선'], ['rect', '사각형'], ['ring', '원형'], ['tri', '삼각형']];
+    const T1 = (l, fn, a) => h('button', { class: 'tb', type: 'button', 'aria-label': a || l, onclick: fn }, l), sep = () => h('i', { class: 'hbar-sep' });
+    hpop = h('div', { class: 'hpop', hidden: true });
+    let popKind = null;
+    const openPop = (kind, build) => { if (popKind === kind && !hpop.hidden) { hpop.hidden = true; popKind = null; thPrev = false; renderShapes(); return; } popKind = kind; hpop.replaceChildren(...build()); hpop.hidden = false; thPrev = kind === 'thick'; renderShapes(); };
+    shapeBtn = T1('', () => openPop('shape', () => SHAPES.map(([k, l]) => h('button', { class: 'tb' + (ed.tool === k ? ' on' : ''), type: 'button', onclick: () => { ed.tool = k; hpop.hidden = true; popKind = null; updHbar(); } }, l)).concat([h('i', { class: 'hbar-sep' }), fillBtn])), '모양 고르기');
+    fillBtn = h('button', { class: 'tb', type: 'button', onclick: () => { ed.fill = !ed.fill; updHbar(); } }, '속 채우기');
+    const thickBtn = h('button', { class: 'tb', type: 'button', 'aria-label': '두께 조절', onclick: () => openPop('thick', () => {
+      const rng = h('input', { class: 'wedge', type: 'range', min: 4, max: 200, step: 1, 'aria-label': '하이라이트 두께' }); rng.value = Math.round(ed.thick * 1000);
+      rng.addEventListener('input', () => { ed.thick = rng.value / 1000; const pt = PT(), cur = pt && shapeOf(pt, ed.row); if (cur && cur.th != null && !cur.fill) { if (cur.t === 'ring') { cur.r0 = Math.max(0, cur.r1 - ed.thick); } else cur.th = ed.thick; } updHbar(); });
+      rng.addEventListener('change', () => { const pt = PT(); if (pt && shapeOf(pt, ed.row)) touch(P()); });
+      return [h('span', { class: 'small muted' }, '얇게'), h('div', { class: 'wedgewrap' }, rng), h('span', { class: 'small muted' }, '두껍게')];
+    }) }, '두께 ', thLab);
+    const cloneBtn = T1('복제 ✥', () => openPop('clone', () => {
+      const K = (l, dir, a) => h('button', { class: 'tb', type: 'button', 'aria-label': a, onclick: () => cloneRow(dir) }, l);
+      return [h('div', { class: 'dpad' }, h('i'), K('▲', 'up', '위로 복제'), h('i'), K('◀', 'left', '왼쪽으로 복제'), K('바깥', 'out', '바깥으로 복제'), K('▶', 'right', '오른쪽으로 복제'), h('i'), K('▼', 'down', '아래로 복제'), h('i')),
+        h('div', { class: 'dpadside' }, h('span', { class: 'small muted' }, '지금 단 모양을 다음 단으로 이어서 복제해요'), h('div', { class: 'row2', style: 'gap:6px;align-items:center' }, h('span', { class: 'small muted' }, '횟수'), nIn))];
+    }), '복제');
+    drawBtn = h('span', { hidden: true });
+    const bar = h('div', { class: 'mbar', hidden: true },
       T1('◀', () => stepRow(-1), '이전 단 선택'), rowLab, T1('▶', () => stepRow(1), '다음 단 선택'),
       h('span', { class: 'small muted' }, '~'), endIn, h('span', { class: 'small muted' }, '단까지 같은 모양'), sep(),
-      toolBtns.band, toolBtns.rect, toolBtns.ring, fillBtn, h('span', { class: 'small muted' }, '두께'), T1('－', () => { ed.thick = clamp(ed.thick - .005, .008, .2); updHbar(); flashGhost(); }, '띠 얇게'), thLab, T1('＋', () => { ed.thick = clamp(ed.thick + .005, .008, .2); updHbar(); flashGhost(); }, '띠 두껍게'), sep(),
-      h('span', { class: 'small muted' }, '다음 단으로 복제'), T1('▲', () => cloneRow('up'), '위로 복제'), T1('▼', () => cloneRow('down'), '아래로 복제'), T1('◀', () => cloneRow('left'), '왼쪽으로 복제'), T1('▶', () => cloneRow('right'), '오른쪽으로 복제'), T1('바깥으로', () => cloneRow('out'), '고리 바깥으로 복제'),
-      h('span', { class: 'small muted' }, '×'), nIn, sep(),
-      T1('이 단 모양 지우기', () => { const pt = PT(); if (!pt) return; pt.shapes = carve(pt.shapes || [], ed.row, ed.row); touch(P()); updHbar(); }),
-      T1('모두 지우기', async () => { const pt = PT(); if (!pt || !(pt.shapes || []).length) return; if (await askConfirm('이 부위에 그린 하이라이트 모양을 모두 지울까요?', '모두 지우기', true)) { pt.shapes = []; touch(P()); updHbar(); } }),
-      drawBtn, T1('완료', () => toggleHl(false)));
+      shapeBtn, thickBtn, cloneBtn, sep(),
+      T1('이 단 지우기', () => { const pt = PT(); if (!pt) return; pt.shapes = carve(pt.shapes || [], ed.row, ed.row); syncFreeRows(pt); touch(P()); updHbar(); }),
+      T1('모두 지우기', async () => { const pt = PT(); if (!pt || !(pt.shapes || []).length) return; if (await askConfirm('이 부위에 그린 하이라이트 모양을 모두 지울까요?', '모두 지우기', true)) { pt.shapes = []; syncFreeRows(pt); touch(P()); updHbar(); } }),
+      T1('완료', () => toggleHl(false)));
+    const wrapEl = h('div', { class: 'hbarwrap', hidden: true }, bar, hpop);
+    Object.defineProperty(wrapEl, 'hidden', { get() { return bar.hidden; }, set(v) { bar.hidden = v; wrapEl.toggleAttribute('hidden', !!v); if (v) { hpop.hidden = true; thPrev = false; } } });
+    return wrapEl;
   }
   function placeBox() {
     const pt = PT(); if (!pt || !cbox) return;
@@ -1815,7 +1875,7 @@ function openSetup(pid, partId) {
     sumEl.textContent = ls.length ? `인식된 줄 ${ls.length}개 · 총 ${rows.size}단` : '아직 인식된 단이 없어요.';
     tagsEl.replaceChildren(...ls.slice(0, 40).map(L => h('span', { class: 'tag' }, L.a === L.b ? `${L.a}단` : `${L.a}~${L.b}단`)));
   }
-  function vis() { rangeBar.hidden = !!d.chart.free; if (d.chart.free && sel > 0) selectRange(0); freeField.hidden = d.kind !== 'chart'; tabBtn2.textContent = d.kind === 'text' ? '글 입력' : '범위 설정'; if (d.chart.free && d.chart.view) { d.chart.crop = d.chart.view; d.chart.view = null; setEditing('crop'); } viewTools.hidden = sel > 0 || !!d.chart.free; rectEl.classList.toggle('freebox', !!d.chart.free); helpLine.firstChild.textContent = d.chart.free ? '파란 범위가 도안 화면에 보여요. 하이라이트는 저장한 뒤 도안 화면의 ☰ › 하이라이트 편집에서 그려요.' : '분홍 범위를 차트 칸 바깥 테두리에 맞춰 주세요.'; if (fromSeg.parentElement) fromSeg.parentElement.hidden = !!d.chart.free; chartSec.hidden = d.kind !== 'chart'; textSec.hidden = false; tabBtn3.hidden = true; if (d.kind === 'chart') { if (textSec.parentElement !== pane3) pane3.append(textHint3, textSec); } else if (textSec.parentElement !== pane2) { textHint3.remove(); pane2.append(textSec); } if (d.kind !== 'chart' && tab === 3) setTab(2); firstField.hidden = d.mode !== 'flat'; }
+  function vis() { rangeBar.hidden = !!d.chart.free; if (d.chart.free && sel > 0) selectRange(0); freeField.hidden = d.kind !== 'chart'; tabBtn2.textContent = d.kind === 'text' ? '글 입력' : '범위 설정'; if (d.chart.free && d.chart.view) { d.chart.crop = d.chart.view; d.chart.view = null; setEditing('crop'); } viewTools.hidden = sel > 0 || !!d.chart.free; rectEl.classList.toggle('freebox', !!d.chart.free); helpLine.firstChild.textContent = d.chart.free ? '파란 범위가 도안 화면에 보여요. 하이라이트는 저장한 뒤 도안 화면의 ☰ › 하이라이트 편집에서 그려요.' : '분홍 범위를 차트 칸 바깥 테두리에 맞춰 주세요.'; if (fromSeg.parentElement) fromSeg.parentElement.hidden = !!d.chart.free; chartSec.hidden = d.kind !== 'chart'; textSec.hidden = false; tabBtn3.hidden = true; if (d.kind === 'chart') { if (textSec.parentElement !== pane3) pane3.append(textHint3, textSec); } else if (textSec.parentElement !== pane2) { textHint3.remove(); pane2.append(textSec); } if (d.kind !== 'chart' && tab === 3) setTab(2); firstField.hidden = d.mode !== 'flat'; { const rf = rsIn.closest('.two'); if (rf) rf.hidden = !!d.chart.free; const ri = rowsInfo.closest('.field'); if (ri) ri.hidden = !!d.chart.free; } }
 
   async function save() {
     showErr('');
@@ -1825,6 +1885,7 @@ function openSetup(pid, partId) {
       if (!sources[pid] && !exist) { setTab(2); return showErr('프로젝트에 도안 파일이 없어요. 프로젝트 메뉴의 ‘도안 파일 바꾸기’로 넣어 주세요.'); }
       if (!d.chart.cropSet) { setTab(2); return showErr('분홍 범위를 차트 테두리에 맞게 조정해 주세요.'); }
       if (d.chart.crop.w < .03 || d.chart.crop.h < .03) { setTab(2); return showErr('차트 영역이 너무 작아요. 다시 드래그해 주세요.'); }
+      if (d.chart.free) { d.chart.rowStart = d.chart.rowStart || 1; if (!(d.chart.rowEnd >= d.chart.rowStart)) d.chart.rowEnd = d.chart.rowStart; d.chart.rows = d.chart.rowEnd - d.chart.rowStart + 1; if (!(d.chart.cols >= 1)) d.chart.cols = 1; }
       if (!(d.chart.rows >= 1) || !(d.chart.cols >= 1)) { setTab(2); return showErr('시작 단·끝 단과 코 수를 확인해 주세요.'); }
       if (d.chart.free) d.chart.extra = [];
       for (let k = 0; k < d.chart.extra.length; k++) { const x = d.chart.extra[k];
@@ -1847,12 +1908,7 @@ function openSetup(pid, partId) {
       if (d.chart.free && t.chart && t.chart.crop && t.shapes && t.shapes.length) {
         const o = t.chart.crop, n = d.chart.crop;
         if (['x', 'y', 'w', 'h'].some(k => Math.abs(o[k] - n[k]) > 1e-6)) {
-          const X = v => (o.x + v * o.w - n.x) / n.w, Y = v => (o.y + v * o.h - n.y) / n.h, SW = v => v * o.w / n.w, SH = v => v * o.h / n.h;
-          t.shapes = t.shapes.map(sh => { const q = Object.assign({}, sh);
-            if (q.t === 'rect') { q.x = X(sh.x); q.y = Y(sh.y); q.w = SW(sh.w); q.h = SH(sh.h); }
-            else if (q.t === 'band') { q.x1 = X(sh.x1); q.y1 = Y(sh.y1); q.x2 = X(sh.x2); q.y2 = Y(sh.y2); }
-            else { q.cx = X(sh.cx); q.cy = Y(sh.cy); if (q.r0 != null) q.r0 = SW(sh.r0); if (q.r1 != null) q.r1 = SW(sh.r1); }
-            if (q.th != null) q.th = SW(sh.th); return q; });
+          t.shapes = moveShapes(t.shapes, o, n);
         }
       }
       Object.assign(t, { name: d.name, kind: d.kind, needle: d.needle || 'knit', mode: d.mode, firstRow: d.firstRow, rsDir: d.rsDir, wsDir: d.wsDir, chart: d.chart, text: d.text, reps: d.reps });

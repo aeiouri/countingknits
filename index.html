@@ -130,6 +130,9 @@ textarea.inp{min-height:180px;resize:vertical;line-height:1.55}
 .tint{position:absolute;left:0;right:0;background:rgba(90,120,100,.24)}
 .hl{position:absolute;left:0;right:0;background:rgba(255,222,0,.45)}
 .mlayer{position:absolute;inset:0}
+.brushprev{display:inline-flex;align-items:center;justify-content:center;width:46px;height:40px;border:1px dashed var(--line);border-radius:8px;background:#fff}
+.brushprev i{display:block;width:34px;border-radius:3px;background:rgba(255,222,0,.75);box-shadow:0 0 0 1px rgba(150,110,0,.5)}
+.brushghost{position:absolute;left:0;top:0;width:64px;margin:0 0 0 -32px;transform:translateY(-50%);background:rgba(255,222,0,.45);box-shadow:0 0 0 1px rgba(150,110,0,.55);border-radius:4px;pointer-events:none;z-index:3}
 .mlayer.edit{pointer-events:auto;cursor:crosshair}
 .mline{position:absolute;top:0;bottom:0;width:2px;transform:translateX(-50%);box-shadow:0 0 0 .5px rgba(255,255,255,.75)}
 .loading{padding:40px 16px;text-align:center;color:var(--muted)}
@@ -237,7 +240,28 @@ textarea.inp{min-height:180px;resize:vertical;line-height:1.55}
 .fthumb{flex:none;border:1px solid var(--line);border-radius:6px;background:#fff;image-rendering:pixelated}
 .ci3{align-self:stretch;max-width:100%;min-width:0;font-size:13px;line-height:1.35;margin-top:2px;color:var(--ink);cursor:pointer;pointer-events:auto;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:none;text-align:left;touch-action:pan-x}
 .ci3::-webkit-scrollbar{display:none}
+.tourwrap{position:fixed;inset:0;z-index:80;background:rgba(30,24,20,.45);display:flex;align-items:center;justify-content:center;padding:20px 16px calc(20px + env(safe-area-inset-bottom,0px))}
+.tourcard{position:relative;width:100%;max-width:400px;background:var(--card);border-radius:22px;padding:22px 20px 18px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.18)}
+.tourskip{position:absolute;right:12px;top:10px;border:0;background:none;color:var(--muted);font:inherit;font-size:14px;padding:6px;cursor:pointer}
+.tourart{display:flex;justify-content:center;margin:8px 0 6px}
+.tourstep{font-size:12px;color:var(--muted)}
+.tourcard h2{margin:4px 0 8px;font-size:21px}
+.tourcard p{margin:0 0 14px;font-size:15px;line-height:1.55;color:var(--ink);text-align:left}
+.tourdots{display:flex;justify-content:center;gap:6px;margin-bottom:14px}
+.tourdots i{width:7px;height:7px;border-radius:50%;background:var(--line)}
+.tourdots i.on{background:var(--ink)}
+.tourbtns{display:flex;gap:8px}.tourbtns .btn{flex:1}
+.tipbar{display:flex;align-items:center;gap:10px;margin:8px 10px 0;padding:10px 12px;border-radius:12px;background:#FFF6CC;color:#4A3F1C;font-size:13px;line-height:1.45}
+.tipbar button{flex:none;border:0;background:#4A3F1C;color:#fff;border-radius:999px;padding:6px 12px;font:inherit;font-size:12px;cursor:pointer}
+.syncrow{display:flex;align-items:flex-start;gap:10px}
+.syncrow .sync{flex:1;min-width:0}
+.syncbtn{flex:none;display:inline-flex;align-items:center;gap:4px;min-height:34px;padding:4px 12px;border:1.5px solid var(--line);border-radius:999px;background:var(--card);color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
+.syncbtn .ri{display:inline-block;font-size:15px;line-height:1}
+.syncbtn.spin .ri{animation:rspin .8s linear infinite}
+@keyframes rspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.syncbtn.spin .ri{animation:none}}
 .ci3 div{white-space:nowrap;width:max-content;min-width:100%;text-align:center}
+.ci3 .note{color:#5B4A1A}
 .ci1 .stc{font-size:20px;margin-left:4px}
 .ci3 b{font-weight:700}
 .menuitem.on{font-weight:700}
@@ -417,6 +441,12 @@ async function relogin(msg) {
   try { localStorage.removeItem('knit.lastUser'); } catch (e) {}
   toast(msg || '로그인이 만료됐어요. 다시 로그인해 주세요');
   setTimeout(() => location.reload(), 1200);
+}
+async function syncNow(e) {
+  const b = e && e.currentTarget; if (b) { b.disabled = true; b.classList.add('spin'); }
+  setSync('slow');
+  try { if (await checkSession()) { await flush(); await pull(); } else { relogin(); return; } } finally { if (b) { b.disabled = false; b.classList.remove('spin'); } }
+  toast(syncState === 'synced' ? '동기화했어요' : '동기화하지 못했어요 · 문구를 눌러 이유를 확인해 주세요');
 }
 async function syncHelp() {
   const r = await modal('동기화 상태', [h('p', {}, syncText()), lastSyncErr ? h('p', { class: 'hint', style: 'word-break:break-all' }, '이유: ' + lastSyncErr) : null,
@@ -740,17 +770,18 @@ function buildHome() {
   const list = Object.values(projects).sort((a, b) => (lastActivity(b) || b.u) - (lastActivity(a) || a.u));
   const app = $('#app');
   app.replaceChildren(
-    h('div', { class: 'top' }, h('h1', { style: 'flex:1' }, '뜨개 단수 카운터'), h('button', { class: 'btn sm', onclick: openDict }, '기호 사전'), me ? h('button', { class: 'btn sm', onclick: logout }, '로그아웃') : null),
+    h('div', { class: 'top' }, h('h1', { style: 'flex:1' }, '뜨개 단수 카운터'), h('button', { class: 'btn sm', 'aria-label': '사용법', title: '사용법', onclick: openTour }, '?'), h('button', { class: 'btn sm', onclick: openDict }, '기호 사전'), me ? h('button', { class: 'btn sm', onclick: logout }, '로그아웃') : null),
     h('div', { class: 'scroll' },
       h('p', { class: 'hero' }, '지금 뜨는 단에 ', h('span', { class: 'hlmark' }, '형광펜'), '을 칠해 드려요'),
-      h('p', { class: 'sync', id: 'syncline', role: 'button', style: 'cursor:pointer', onclick: syncHelp }, syncText()),
+      h('div', { class: 'syncrow' }, h('p', { class: 'sync', id: 'syncline', role: 'button', style: 'cursor:pointer', onclick: syncHelp }, syncText()),
+        me ? h('button', { class: 'syncbtn', type: 'button', 'aria-label': '지금 동기화', onclick: syncNow }, h('span', { class: 'ri' }, '↻'), '동기화') : null),
       me && me.email ? h('p', { class: 'userline' }, me.email + ' 계정') : null,
       list.length ? list.map(p => {
         const la = lastActivity(p);
         return h('button', { class: 'pcard', onclick: () => { ui.active = p.id; saveUI(); route(); } },
           h('div', { class: 'pname' }, p.name),
           h('div', { class: 'pmeta' }, `부위 ${p.parts.length}개` + (la ? ` · 마지막 체크 ${fmtDate(la)} ${rel(la)}` : ' · 아직 체크한 단이 없어요')));
-      }) : h('div', { class: 'empty' }, '아직 프로젝트가 없어요. 도안 파일을 올려서 시작해 보세요.'),
+      }) : h('div', { class: 'empty' }, '아직 프로젝트가 없어요. 도안 파일을 올려서 시작해 보세요.', h('div', { class: 'row2', style: 'justify-content:center;margin-top:10px' }, h('button', { class: 'btn', onclick: makeSample }, '연습용 샘플 만들기'))),
       h('div', { class: 'row2' },
         h('button', { class: 'btn pri', onclick: openNewProject }, '새 프로젝트'),
         h('button', { class: 'btn', onclick: importBackup }, '백업 불러오기'))));
@@ -918,7 +949,8 @@ function buildTracker(p, part, host) {
   const bottom = h('div', { class: 'bottom' }, prevBtn, curBox, nextBtn);
 
   const tools = [];
-  let inner, hl, tint, mlayer, cbox, cardsBox, chartWrap, mbar, markBtn;
+  let inner, hl, tint, mlayer, cbox, cardsBox, chartWrap, mbar, markBtn, ghost = null;
+  let ghostT = null; const flashGhost = () => { if (!ghost || !cbox) return; const sc = chartWrap ? chartWrap.getBoundingClientRect() : null, rc = cbox.getBoundingClientRect(); ghost.hidden = false; ghost.style.height = Math.max(2, ed.thick * rc.height) + 'px'; ghost.style.left = ((sc ? (sc.left + sc.width / 2) : rc.left + rc.width / 2) - rc.left) + 'px'; ghost.style.top = ((sc ? (sc.top + sc.height / 2) : rc.top + rc.height / 2) - rc.top) + 'px'; clearTimeout(ghostT); ghostT = setTimeout(() => { ghost.hidden = true; }, 1400); };
   let shownIdx = -1, boxes = null, mregion = null;
   const tmain = h('div', { class: 'tmain' });
   const histBtn = h('button', { class: 'tb', onclick: () => openHistory(ctx.pid, ctx.partId) }, '기록 보기');
@@ -961,7 +993,9 @@ function buildTracker(p, part, host) {
       if (k >= 0) mk.splice(k, 1); else mk.push({ x: +x.toFixed(4), c: ctx.markColor });
       touch(P()); renderMarkers();
     });
-    if (free) { svg = svgEl('svg', { class: 'slayer', preserveAspectRatio: 'xMidYMid meet' }); elayer = h('div', { class: 'elayer', hidden: true }); setupEdit(); cbox = h('div', { class: 'cbox' }, svg, elayer); }
+    if (free) { svg = svgEl('svg', { class: 'slayer', preserveAspectRatio: 'xMidYMid meet' }); elayer = h('div', { class: 'elayer', hidden: true }); setupEdit(); ghost = h('div', { class: 'brushghost', hidden: true }); cbox = h('div', { class: 'cbox' }, svg, elayer, ghost);
+      const moveGhost = e => { if (!ed.on || !ed.draw) { ghost.hidden = true; return; } const rc = cbox.getBoundingClientRect(); ghost.hidden = false; ghost.style.height = Math.max(2, ed.thick * rc.height) + 'px'; ghost.style.left = (e.clientX - rc.left) + 'px'; ghost.style.top = (e.clientY - rc.top) + 'px'; };
+      elayer.addEventListener('pointermove', moveGhost); elayer.addEventListener('pointerdown', moveGhost); elayer.addEventListener('pointerleave', () => { ghost.hidden = true; }); }
     else cbox = h('div', { class: 'cbox' }, h('div', { class: 'ov' }, tint, hl), mlayer);
     inner.append(cbox);
     inner.addEventListener('click', e => {
@@ -1081,7 +1115,7 @@ function buildTracker(p, part, host) {
   function updHbar() {
     const pt = PT(); if (!pt || !rowLab) return;
     rowLab.textContent = `${ed.row}단` + (shapeOf(pt, ed.row) ? ' ✓' : '');
-    endIn.value = ed.end; thLab.textContent = Math.round(ed.thick * 1000) / 10 + '%';
+    endIn.value = ed.end; { const bh = cbox ? cbox.getBoundingClientRect().height : 0, px = Math.max(2, ed.thick * (bh || 300)); const bar = thLab.firstChild; bar.style.height = Math.min(px, 40) + 'px'; thLab.title = `지금 두께 약 ${Math.round(px)}px`; if (ghost) ghost.style.height = px + 'px'; }
     Object.entries(toolBtns).forEach(([k, b]) => b.classList.toggle('on', k === ed.tool));
     fillBtn.classList.toggle('on', ed.fill);
     drawBtn.textContent = ed.draw ? '✋ 스크롤하기' : '✏️ 그리기';
@@ -1140,7 +1174,7 @@ function buildTracker(p, part, host) {
     rowLab = h('b', { style: 'min-width:70px;text-align:center;white-space:nowrap' });
     endIn = h('input', { class: 'inp', type: 'number', inputmode: 'numeric', 'aria-label': '같은 모양으로 묶을 마지막 단', style: 'width:64px;min-height:36px;padding:2px 6px', onchange: e => { const v = parseInt(e.target.value, 10); ed.end = Number.isFinite(v) ? clamp(v, ed.row, rEnd(PT())) : ed.row; updHbar(); } });
     nIn = h('input', { class: 'inp', type: 'number', inputmode: 'numeric', value: 1, min: 1, max: 99, 'aria-label': '복제 횟수', style: 'width:56px;min-height:36px;padding:2px 6px' });
-    thLab = h('span', { class: 'small muted', style: 'min-width:38px;text-align:center' });
+    thLab = h('span', { class: 'brushprev', title: '지금 두께', 'aria-label': '지금 두께 미리보기' }, h('i'));
     [['band', '띠(직선)'], ['rect', '사각형 띠'], ['ring', '원형 띠']].forEach(([k, l]) => { toolBtns[k] = h('button', { class: 'tb', onclick: () => { ed.tool = k; updHbar(); } }, l); });
     drawBtn = h('button', { class: 'tb', onclick: () => { ed.draw = !ed.draw; updHbar(); } });
     fillBtn = h('button', { class: 'tb', onclick: () => { ed.fill = !ed.fill; updHbar(); } }, '속 채우기');
@@ -1148,7 +1182,7 @@ function buildTracker(p, part, host) {
     return h('div', { class: 'mbar', hidden: true },
       T1('◀', () => stepRow(-1), '이전 단 선택'), rowLab, T1('▶', () => stepRow(1), '다음 단 선택'),
       h('span', { class: 'small muted' }, '~'), endIn, h('span', { class: 'small muted' }, '단까지 같은 모양'), sep(),
-      toolBtns.band, toolBtns.rect, toolBtns.ring, fillBtn, h('span', { class: 'small muted' }, '두께'), T1('－', () => { ed.thick = clamp(ed.thick - .005, .008, .2); updHbar(); }, '띠 얇게'), thLab, T1('＋', () => { ed.thick = clamp(ed.thick + .005, .008, .2); updHbar(); }, '띠 두껍게'), sep(),
+      toolBtns.band, toolBtns.rect, toolBtns.ring, fillBtn, h('span', { class: 'small muted' }, '두께'), T1('－', () => { ed.thick = clamp(ed.thick - .005, .008, .2); updHbar(); flashGhost(); }, '띠 얇게'), thLab, T1('＋', () => { ed.thick = clamp(ed.thick + .005, .008, .2); updHbar(); flashGhost(); }, '띠 두껍게'), sep(),
       h('span', { class: 'small muted' }, '다음 단으로 복제'), T1('▲', () => cloneRow('up'), '위로 복제'), T1('▼', () => cloneRow('down'), '아래로 복제'), T1('◀', () => cloneRow('left'), '왼쪽으로 복제'), T1('▶', () => cloneRow('right'), '오른쪽으로 복제'), T1('바깥으로', () => cloneRow('out'), '고리 바깥으로 복제'),
       h('span', { class: 'small muted' }, '×'), nIn, sep(),
       T1('이 단 모양 지우기', () => { const pt = PT(); if (!pt) return; pt.shapes = carve(pt.shapes || [], ed.row, ed.row); touch(P()); updHbar(); }),
@@ -1230,6 +1264,7 @@ function buildTracker(p, part, host) {
     barI.style.width = (totP ? Math.min(100, doneCount / totP * 100) : 0) + '%';
     const cnt = rpl.unk ? `누적 ${doneCount}단` : `${doneCount}/${totP}단`;
     const infos = fin ? [] : rowInfoFor(pt, r), stTot = infos.reduce((a, t) => a + (t.st || 0), 0);
+    const notes = (!fin && pt.kind === 'chart' && pt.text && pt.text.lines) ? pt.text.lines.filter(L => r >= L.a && r <= L.b) : [];
     c1.replaceChildren();
     if (fin) c1.append('완료 · 모든 단을 다 떴어요');
     else {
@@ -1244,8 +1279,8 @@ function buildTracker(p, part, host) {
         if (!await askConfirm(`${rb.from}~${rb.to}단 반복을 여기서 끝낼까요? 다음 단부터 이어서 떠요.`, '반복 끝내기')) return;
         const q = PT(); q.rcEnd = Object.assign({}, q.rcEnd, { [rb.id]: true }); if (q.kind === 'chart') q.cur = rb.to + 1; touch(P()); refresh(true); } }, '반복 끝내기') : null].filter(Boolean));
     }
-    c3.hidden = !infos.length; c3.replaceChildren(...infos.map(t => h('div', {}, t.tag || '', infos.length > 1 ? `${t.st}코 · ` : '', t.delta ? `(${t.delta > 0 ? '늘림 +' : '줄임 '}${t.delta}) ` : '', t.text)));
-    c3.onclick = () => modal(`${r}단 뜨는 법`, infos.map(t => h('p', {}, (t.tag ? h('b', {}, t.tag) : ''), `총 ${t.st}코 · `, t.text, t.delta ? ` (콧수 ${t.delta > 0 ? '+' : ''}${t.delta})` : '')), [{ label: '닫기', cls: 'pri', val: null }]);
+    c3.hidden = !infos.length && !notes.length; c3.replaceChildren(...infos.map(t => h('div', {}, t.tag || '', infos.length > 1 ? `${t.st}코 · ` : '', t.delta ? `(${t.delta > 0 ? '늘림 +' : '줄임 '}${t.delta}) ` : '', t.text)), ...notes.map(L => h('div', { class: 'note' }, h('b', {}, '서술 · '), L.t.replace(/\n/g, ' '))));
+    c3.onclick = () => modal(`${r}단 뜨는 법`, [...notes.map(L => h('p', { style: 'white-space:pre-wrap' }, h('b', {}, `서술 (${L.a === L.b ? L.a + '단' : L.a + '~' + L.b + '단'}) `), L.t)), ...infos.map(t => h('p', {}, (t.tag ? h('b', {}, t.tag) : ''), `총 ${t.st}코 · `, t.text, t.delta ? ` (콧수 ${t.delta > 0 ? '+' : ''}${t.delta})` : ''))], [{ label: '닫기', cls: 'pri', val: null }]);
     const le = lastLog(pt);
     ctx.lastT = le ? le.t : null; ctx.relEl = null; c2.replaceChildren();
     if (le) { ctx.relEl = h('b', {}, rel(le.t)); c2.append(`${cnt} · 마지막 ${le.r}단 `, ctx.relEl, ` · ${md(le.t)} ${fmtTime(le.t)}`); }
@@ -1301,7 +1336,7 @@ function buildTracker(p, part, host) {
       let looped = false; if (b && cur + 1 < repP(b) && textRows(pt).filter(x => x >= b.from && x <= b.to).every(x => doneMap(pt).has(x))) { pt.rc = Object.assign({}, pt.rc, { [b.id]: cur + 1 }); looped = true; }
       touch(P()); refresh(false); toast(`${r}단 체크` + (looped ? ` · ${repLabel(pt, b)} 시작` : ` · ${fmtTime(e.t, true)}`)); }
   }
-  host.append(...[mbar, tmain, bottom].filter(Boolean));
+  host.append(...[tipBanner('knit.tip.tracker', '▶는 다음 단, ◀는 되돌리기예요. 차트 칸을 누르면 기호 설명이 뜨고, 아래 글 풀이는 좌우로 밀어서 볼 수 있어요.'), mbar, tmain, bottom].filter(Boolean));
   refresh(false);
   if (!isChart) setTimeout(() => cardsBox.querySelector('.tcard.cur')?.scrollIntoView({ block: 'center' }), 50);
   ctx.refresh = refresh;
@@ -1468,7 +1503,7 @@ function openSetup(pid, partId) {
     h('button', { class: 'btn sm', type: 'button', 'aria-label': '축소', onclick: () => setCZ(-1) }, '－'), zlab,
     h('button', { class: 'btn sm', type: 'button', 'aria-label': '확대', onclick: () => setCZ(1) }, '＋')));
   const freeSeg = seg([[false, '격자 자동'], [true, '직접 그리기']], () => !!d.chart.free, v => { d.chart.free = v; vis(); drawGrid(); });
-  const freeField = h('div', { class: 'field' }, h('label', {}, '하이라이트 방식'), freeSeg, h('p', { class: 'hint' }, '격자 자동은 네모 칸 차트용이에요. 직접 그리기는 저장한 뒤 도안 화면의 ‘하이라이트 편집’에서 단마다 모양을 그려요(코바늘 차트 등).'));
+  const freeField = h('div', { class: 'field' }, h('label', {}, '하이라이트 방식'), freeSeg, h('p', { class: 'hint' }, '격자 자동은 네모 칸 차트용이에요. 직접 그리기는 저장한 뒤 도안 화면의 ‘하이라이트 편집’에서 단마다 모양을 그려요(코바늘 차트 등). 분홍 범위는 하이라이트를 그리는 구간, ‘차트 밖도 같이 보기’의 파랑 범위는 함께 보여 줄 차트 내용이에요.'));
   const helpBox = h('p', { class: 'hint', hidden: true }, '가장자리 막대나 모서리를 끌면 크기가 바뀌고, 범위 안쪽을 끌면 범위 전체가 움직여요. 범위 바깥을 끌면 도안이 움직이고, 두 손가락으로 확대·축소해요(컴퓨터는 －/＋ 버튼이나 Ctrl+휠). 단 번호·범례는 빼고 차트 칸만 감싸 주세요. ‘차트 밖도 같이 보기’를 켜면 파랑 범위로 유의사항 같은 주변 부분도 배경처럼 보여요. 체크는 분홍 범위에서만 돼요.');
   const helpLine = h('p', { class: 'hint' }, '분홍 범위를 차트 칸 바깥 테두리에 맞춰 주세요.', h('button', { class: 'qbtn', type: 'button', 'aria-label': '범위 잡는 방법 자세히 보기', onclick: () => { helpBox.hidden = !helpBox.hidden; } }, '?'));
   const rangeBar = h('div', { class: 'pager', style: 'margin-bottom:8px' });
@@ -1494,7 +1529,7 @@ function openSetup(pid, partId) {
   }
   function selectRange(k) {
     sel = clamp(k, 0, d.chart.extra.length);
-    setEditing('crop'); viewTools.hidden = sel > 0 || !!d.chart.free;
+    setEditing('crop'); viewTools.hidden = sel > 0;
     rsIn.value = E().rowStart; reIn.value = E().rowEnd; rsIn.disabled = d.chart.multi === 'seq' && sel > 0;
     fromSeg.paint(); multiSeg.paint(); shortSeg.paint(); updSym(); updSplit(); syncRows(); renderRangeBar(); loadPage();
   }
@@ -1662,7 +1697,7 @@ function openSetup(pid, partId) {
     sumEl.textContent = ls.length ? `인식된 줄 ${ls.length}개 · 총 ${rows.size}단` : '아직 인식된 단이 없어요.';
     tagsEl.replaceChildren(...ls.slice(0, 40).map(L => h('span', { class: 'tag' }, L.a === L.b ? `${L.a}단` : `${L.a}~${L.b}단`)));
   }
-  function vis() { rangeBar.hidden = !!d.chart.free; if (d.chart.free && sel > 0) selectRange(0); freeField.hidden = d.kind !== 'chart'; tabBtn2.textContent = d.kind === 'text' ? '글 입력' : '범위 설정'; viewTools.hidden = !!d.chart.free; if (fromSeg.parentElement) fromSeg.parentElement.hidden = !!d.chart.free; chartSec.hidden = d.kind !== 'chart'; textSec.hidden = d.kind !== 'text'; firstField.hidden = d.mode !== 'flat'; }
+  function vis() { rangeBar.hidden = !!d.chart.free; if (d.chart.free && sel > 0) selectRange(0); freeField.hidden = d.kind !== 'chart'; tabBtn2.textContent = d.kind === 'text' ? '글 입력' : '범위 설정'; viewTools.hidden = sel > 0; if (fromSeg.parentElement) fromSeg.parentElement.hidden = !!d.chart.free; chartSec.hidden = d.kind !== 'chart'; textSec.hidden = false; tabBtn3.hidden = d.kind !== 'chart'; if (d.kind === 'chart') { if (textSec.parentElement !== pane3) pane3.append(textHint3, textSec); } else if (textSec.parentElement !== pane2) { textHint3.remove(); pane2.append(textSec); } if (d.kind !== 'chart' && tab === 3) setTab(2); firstField.hidden = d.mode !== 'flat'; }
 
   async function save() {
     showErr('');
@@ -1683,6 +1718,7 @@ function openSetup(pid, partId) {
         if (d.chart.free || (d.chart.extra.length && d.chart.multi === 'seq')) d.chart.split.on = false;
         else if (d.chart.split.y == null) d.chart.split.y = .5;
       }
+      d.text.lines = parseText(d.text.raw || '', d.needle === 'crochet');
     } else {
       d.text.lines = parseText(d.text.raw, d.needle === 'crochet');
       if (!d.text.lines.length) { setTab(2); return showErr('단 번호가 있는 줄을 찾지 못했어요. “1단: …” 형식으로 적어 주세요.'); }
@@ -1737,19 +1773,24 @@ function openSetup(pid, partId) {
     exist ? h('div', { class: 'field', style: 'margin-top:24px' },
       exist.kind === 'chart' && getMk(exist).length ? h('button', { class: 'btn', style: 'margin-right:8px', onclick: async () => { if (await askConfirm('이 부위의 마커링 표시를 모두 지울까요?', '지우기', true)) { const t = P0().parts.find(x => x.id === partId); if (t) { t.markers = {}; t.mk = []; touch(P0()); d.mk = []; toast('마커링을 모두 지웠어요'); route(); } } } }, '마커링 모두 지우기') : null,
       h('button', { class: 'btn danger', onclick: async () => { if (await askConfirm(`“${exist.name}” 부위와 단 기록을 지울까요?`, '지우기', true)) { const P = P0(); P.parts = P.parts.filter(x => x.id !== partId); delete ui.part[pid]; saveUI(); touch(P); close(); route(); } } }, '이 부위 삭제')) : null);
+  const tabBtn3 = h('button', { type: 'button', role: 'tab', onclick: () => setTab(3) }, '서술 함께');
+  const pane3 = h('div', { hidden: true });
   const pane2 = h('div', { hidden: true }, chartSec, textSec);
+  const textHint3 = h('p', { class: 'hint' }, '차트와 서술이 같이 있는 도안이면 서술 부분을 여기에 붙여 넣어 주세요. “12단: …”처럼 단 번호가 있는 줄은 도안 화면에서 그 단을 뜰 때 차트 아래에 같이 보여 줘요. 비워 둬도 돼요.');
   const body = h('div', { class: 'sheetbody' }, err, pane1, pane2);
+  body.append(pane3);
   let tab = 1;
   const tabBtn1 = h('button', { type: 'button', role: 'tab', onclick: () => setTab(1) }, '도안 설정');
   const tabBtn2 = h('button', { type: 'button', role: 'tab', onclick: () => setTab(2) }, '범위 설정');
-  const tabsEl = h('div', { class: 'stabs', role: 'tablist' }, tabBtn1, tabBtn2);
+  const tabsEl = h('div', { class: 'stabs', role: 'tablist' }, tabBtn1, tabBtn2, tabBtn3);
   function setTab(n) {
     if (tab === n) return; tab = n;
-    pane1.hidden = n !== 1; pane2.hidden = n !== 2;
-    tabBtn1.classList.toggle('on', n === 1); tabBtn2.classList.toggle('on', n === 2);
+    pane1.hidden = n !== 1; pane2.hidden = n !== 2; pane3.hidden = n !== 3;
+    tabBtn1.classList.toggle('on', n === 1); tabBtn2.classList.toggle('on', n === 2); tabBtn3.classList.toggle('on', n === 3);
     tabBtn1.setAttribute('aria-selected', String(n === 1)); tabBtn2.setAttribute('aria-selected', String(n === 2));
     body.scrollTop = 0;
     if (n === 2 && d.kind === 'chart' && !holder.querySelector('canvas')) loadPage();
+    if (n === 2 && !seen('knit.tip.range')) { helpBox.hidden = false; markSeen('knit.tip.range'); }
   }
   tabBtn1.classList.add('on'); tabBtn1.setAttribute('aria-selected', 'true'); tabBtn2.setAttribute('aria-selected', 'false');
   const P0 = () => projects[pid];
@@ -2072,6 +2113,98 @@ async function showSymbol(id) {
   if (r === 'edit') { await editSymbol(x); route(); }
 }
 
+/* ---------- 사용법 안내 (처음 한 번) ---------- */
+const TOUR_KEY = 'knit.tour.v1';
+const seen = k => { try { return !!localStorage.getItem(k); } catch (e) { return true; } };
+const markSeen = k => { try { localStorage.setItem(k, '1'); } catch (e) {} };
+const TW_PATH = 'M28 94 C42 78, 66 66, 64 44 C62 24, 38 24, 36 44 C34 66, 58 78, 72 94';
+function tourArt(n) {
+  const ns = 'http://www.w3.org/2000/svg', S = (t, a, ...k) => { const e = document.createElementNS(ns, t); for (const x in a) e.setAttribute(x, a[x]); k.forEach(c => e.append(c)); return e; };
+  const svg = S('svg', { viewBox: '0 0 240 150', width: '240', height: '150', 'aria-hidden': 'true' });
+  const ink = '#2B2522', pink = '#E0336B', hl = 'rgba(255,222,0,.55)', line = '#D9CBB8';
+  const grid = (x, y, c, r, s) => { const g = S('g', { stroke: line, 'stroke-width': '1.5', fill: 'none' }); for (let i = 0; i <= c; i++) g.append(S('line', { x1: x + i * s, y1: y, x2: x + i * s, y2: y + r * s })); for (let j = 0; j <= r; j++) g.append(S('line', { x1: x, y1: y + j * s, x2: x + c * s, y2: y + j * s })); return g; };
+  if (n === 0) {
+    svg.append(S('rect', { x: 60, y: 14, width: 120, height: 122, rx: 10, fill: '#fff', stroke: line, 'stroke-width': 2 }), grid(80, 40, 6, 5, 13),
+      S('rect', { x: 150, y: 96, width: 52, height: 40, rx: 8, fill: pink }), S('text', { x: 176, y: 121, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 700, fill: '#fff' }, 'PDF'),
+      S('rect', { x: 38, y: 92, width: 44, height: 36, rx: 6, fill: ink }), S('circle', { cx: 60, cy: 110, r: 9, fill: 'none', stroke: '#fff', 'stroke-width': 3 }));
+  } else if (n === 1) {
+    svg.append(S('rect', { x: 30, y: 10, width: 180, height: 130, rx: 10, fill: '#fff', stroke: line, 'stroke-width': 2 }), grid(56, 30, 8, 6, 15),
+      S('rect', { x: 56, y: 30, width: 120, height: 90, fill: 'rgba(224,51,107,.08)', stroke: pink, 'stroke-width': 3 }),
+      ...[[56, 30], [176, 30], [56, 120], [176, 120]].map(([x, y]) => S('rect', { x: x - 6, y: y - 6, width: 12, height: 12, rx: 3, fill: '#fff', stroke: pink, 'stroke-width': 3 })),
+      S('path', { d: 'M196 60 l14 0 m-5 -5 l5 5 l-5 5', stroke: ink, 'stroke-width': 2.5, fill: 'none', 'stroke-linecap': 'round' }));
+  } else if (n === 2) {
+    svg.append(S('rect', { x: 30, y: 10, width: 180, height: 96, rx: 10, fill: '#fff', stroke: line, 'stroke-width': 2 }), S('rect', { x: 46, y: 26, width: 148, height: 20, fill: 'rgba(90,120,100,.24)' }),
+      S('rect', { x: 46, y: 62, width: 148, height: 18, fill: hl }), grid(46, 26, 8, 4, 18.5),
+      S('rect', { x: 30, y: 114, width: 54, height: 30, rx: 8, fill: '#fff', stroke: ink, 'stroke-width': 2 }), S('path', { d: 'M64 121 l-12 8 l12 8 z', fill: ink }),
+      S('rect', { x: 156, y: 114, width: 54, height: 30, rx: 8, fill: '#FFE873', stroke: ink, 'stroke-width': 2 }), S('path', { d: 'M176 121 l12 8 l-12 8 z', fill: ink }),
+      S('text', { x: 120, y: 134, 'text-anchor': 'middle', 'font-size': 15, fill: ink }, '12단 24코'));
+  } else {
+    const g = S('g', { transform: 'translate(52 22) scale(.9)' }, S('path', { d: TW_PATH, fill: 'none', stroke: pink, 'stroke-width': 12, 'stroke-linecap': 'round' }), S('circle', { cx: 50, cy: 6, r: 8, fill: pink }));
+    svg.append(S('rect', { x: 40, y: 14, width: 100, height: 100, rx: 12, fill: '#fff', stroke: line, 'stroke-width': 2 }), g,
+      S('rect', { x: 150, y: 30, width: 70, height: 12, rx: 6, fill: line }), S('rect', { x: 150, y: 52, width: 54, height: 12, rx: 6, fill: line }), S('rect', { x: 150, y: 74, width: 62, height: 12, rx: 6, fill: line }),
+      S('text', { x: 120, y: 140, 'text-anchor': 'middle', 'font-size': 13, fill: ink }, '꼬아 겉 1 · 안 2 · C4B (4코)'));
+  }
+  return svg;
+}
+const TOUR = [
+  ['도안을 올려요', '“새 프로젝트”에서 PDF로 시작하거나 사진을 찍어서 시작해요. 사진은 여러 장 골라도 되고, 도안은 내 계정에 저장돼서 다른 기기에서도 열려요.'],
+  ['차트 범위를 맞춰요', '부위를 추가하고 “범위 설정” 탭에서 분홍 범위를 차트 칸 테두리에 맞춰요. 안쪽을 끌면 이동, 모서리와 가장자리를 끌면 크기가 바뀌어요. 시작 단·끝 단도 넣어 주세요.'],
+  ['▶로 한 단씩 세요', '▶를 누를 때마다 다음 단에 형광펜이 칠해지고, 뜬 단은 옅은 색으로 남아요. 잘못 눌렀으면 ◀로 되돌려요. 단 번호 옆에 콧수도 보여요.'],
+  ['기호를 알려 주면 글로 풀어 줘요', '“기호 인식하기”를 누르고 모양마다 기호를 골라 주면, 단마다 “안 2 · 꼬아 겉 1 · C4B (4코)”처럼 풀어 줘요. 차트 칸을 누르면 그 기호 뜨는 법이 떠요. 반복 구간, 나눠 보기, 범위 여러 개도 부위 설정에서 정할 수 있어요.']
+];
+function openTour() {
+  let i = 0; const wrap = h('div', { class: 'tourwrap', role: 'dialog', 'aria-modal': 'true', 'aria-label': '사용법' });
+  const card = h('div', { class: 'tourcard' }); wrap.append(card); document.body.append(wrap);
+  const close = () => { markSeen(TOUR_KEY); wrap.remove(); };
+  const paint = () => {
+    const last = i === TOUR.length - 1;
+    card.replaceChildren(
+      h('button', { class: 'tourskip', type: 'button', onclick: close }, '건너뛰기'),
+      h('div', { class: 'tourart' }, tourArt(i)),
+      h('div', { class: 'tourstep' }, `${i + 1} / ${TOUR.length}`),
+      h('h2', {}, TOUR[i][0]), h('p', {}, TOUR[i][1]),
+      h('div', { class: 'tourdots' }, ...TOUR.map((_, k) => h('i', { class: k === i ? 'on' : '' }))),
+      last ? h('div', { class: 'tourbtns' },
+        h('button', { class: 'btn', type: 'button', onclick: async () => { close(); await makeSample(); } }, '연습용 샘플로 해보기'),
+        h('button', { class: 'btn pri', type: 'button', onclick: close }, '시작하기'))
+        : h('div', { class: 'tourbtns' }, i ? h('button', { class: 'btn', type: 'button', onclick: () => { i--; paint(); } }, '이전') : null, h('button', { class: 'btn pri', type: 'button', onclick: () => { i++; paint(); } }, '다음')));
+  };
+  paint();
+}
+/* 연습용 샘플: 직접 그린 작은 꽈배기 차트 (저작권 걱정 없는 우리 그림) */
+async function makeSample() {
+  const C = 12, R = 10, s = 80, ox = 80, oy = 120, W = ox * 2 + C * s + 60, H = oy + R * s + 90;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const x = cv.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.fillStyle = '#222'; x.font = 'bold 40px sans-serif'; x.fillText('연습용 꽈배기 차트 · 1~10단', ox, 70);
+  x.strokeStyle = '#999'; x.lineWidth = 2;
+  for (let i = 0; i <= C; i++) { x.beginPath(); x.moveTo(ox + i * s, oy); x.lineTo(ox + i * s, oy + R * s); x.stroke(); }
+  for (let j = 0; j <= R; j++) { x.beginPath(); x.moveTo(ox, oy + j * s); x.lineTo(ox + C * s, oy + j * s); x.stroke(); }
+  x.font = '28px sans-serif'; x.fillStyle = '#444';
+  for (let r = 1; r <= R; r++) { const cy = oy + (R - r) * s + s / 2; x.fillText(`${r}`, ox + C * s + 14, cy + 10); }
+  const cell = (c, r) => [ox + c * s, oy + (R - r) * s];
+  x.fillStyle = '#111'; x.strokeStyle = '#111'; x.lineWidth = 6; x.lineCap = 'round';
+  for (let r = 1; r <= R; r++) for (const c of [0, 1, 10, 11]) if (r % 2 === 1) { const [px, py] = cell(c, r); x.beginPath(); x.arc(px + s / 2, py + s / 2, 9, 0, Math.PI * 2); x.fill(); }
+  const tw = new Path2D(TW_PATH);
+  for (let r = 1; r <= R; r++) for (const c of [2, 9]) if (r % 2 === 1) { const [px, py] = cell(c, r); x.save(); x.translate(px + s * .2, py + s * .16); x.scale(s * .6 / 100, s * .68 / 100); x.lineWidth = 9; x.stroke(tw); x.restore(); }
+  for (const r of [3, 7]) { const [px, py] = cell(4, r); x.lineWidth = 6; x.beginPath(); x.moveTo(px + 8, py + s - 10); x.lineTo(px + 4 * s - 8, py + 10); x.stroke(); x.beginPath(); x.moveTo(px + 8, py + 10); x.lineTo(px + 1.6 * s, py + s * .42); x.moveTo(px + 2.4 * s, py + s * .58); x.lineTo(px + 4 * s - 8, py + s - 10); x.stroke(); }
+  const blob = await new Promise(res => cv.toBlob(res, 'image/jpeg', .92));
+  if (!blob) { toast('샘플을 만들지 못했어요'); return; }
+  const file = new File([blob], '연습용 꽈배기 차트.jpg', { type: 'image/jpeg' });
+  const p = { id: uid(), name: '연습용 샘플 · 꽈배기 차트', u: Date.now(), parts: [], file: null };
+  projects[p.id] = p;
+  await attachFile(p, [file]);
+  p.parts.push({ id: uid(), name: '꽈배기', kind: 'chart', needle: 'knit', mode: 'flat', firstRow: 'RS', rsDir: 'rtl', wsDir: 'ltr', cur: 1, log: [], markers: {}, text: { raw: '', lines: [] },
+    chart: { page: 1, crop: { x: ox / W, y: oy / H, w: C * s / W, h: R * s / H }, cropSet: true, cropTouched: true, rowStart: 1, rowEnd: R, rows: R, cols: C, colsAuto: false, aspect: W / H, fromTop: false } });
+  ui.active = p.id; touch(p); saveUI(); route();
+  toast('연습용 샘플을 만들었어요 · ▶를 눌러 보세요');
+}
+/* 화면별 한 줄 안내 (처음 한 번) */
+function tipBanner(key, text) {
+  if (seen(key)) return null;
+  const b = h('div', { class: 'tipbar', role: 'note' }, h('span', { style: 'flex:1' }, '💡 ', text), h('button', { type: 'button', 'aria-label': '안내 닫기', onclick: () => { markSeen(key); b.remove(); } }, '알겠어요'));
+  return b;
+}
+
 /* ---------- 로그인 ---------- */
 const SB_URL = 'https://twekjvqyivgbmluaujhl.supabase.co';
 const SB_KEY = 'sb_publishable_LiZ4xRILT4hJu0sjwZuDUA_ruPlJjTO';
@@ -2083,6 +2216,7 @@ function enter(user) {
   try { localStorage.setItem('knit.lastUser', JSON.stringify(me)); } catch (e) {}
   const w = $('.authwrap'); if (w) w.remove();
   loadLocal(user.id); loadDict(); route(); startSync();
+  if (!seen(TOUR_KEY)) setTimeout(openTour, 300);
 }
 async function logout() {
   if (!await askConfirm('로그아웃할까요? 이 기기의 기록은 그대로 남아 있어요.', '로그아웃')) return;

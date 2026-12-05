@@ -284,6 +284,11 @@ textarea.inp{min-height:180px;resize:vertical;line-height:1.55}
 .dsw .knob::after{content:'';position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}
 .dsw .knob.on{background:var(--accent)}.dsw .knob.on::after{left:19px}
 .menubtn{color:var(--ink)}
+.loopchk{display:flex;align-items:flex-start;gap:10px;margin:4px 0 12px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);cursor:pointer}
+.loopchk input{flex:none;width:22px;height:22px;margin:1px 0 0;accent-color:var(--accent)}
+.loopchk span{display:flex;flex-direction:column;gap:2px}
+.loopchk b{font-size:14px;font-weight:600}
+.loopchk small{font-size:12px;color:var(--muted);line-height:1.45}
 .dhead{justify-content:flex-start}.dhead > .icon:last-child{margin-left:auto}
 .dedit{font-size:17px;color:var(--muted);transform:scaleX(-1)}
 .dh3{display:flex;align-items:center;gap:6px}
@@ -763,14 +768,16 @@ function ranges(ch) {
   const base = { page: ch.page || 1, crop: ch.crop, rowStart: rStart(ch), rows: ch.rows || 1, fromTop: !!ch.fromTop, lines: ch.lines, linesKey: ch.linesKey };
   return [base, ...(ch.extra || []).map(e => ({ page: e.page || ch.page || 1, crop: e.crop, rowStart: e.rowStart || 1, rows: e.rows || 1, fromTop: e.fromTop != null ? !!e.fromTop : !!ch.fromTop, lines: e.lines, linesKey: e.linesKey }))];
 }
-function isSplit(ch) { return !!(ch && ch.split && ch.split.on && !ch.free && multiOf(ch) !== 'seq'); }
-function dispRegion(ch) { if (multiOf(ch) === 'together') { let x0 = 1, y0 = 1, x1 = 0, y1 = 0; [...ranges(ch).map(r => r.crop), ch.view].filter(Boolean).forEach(c => { x0 = Math.min(x0, c.x); y0 = Math.min(y0, c.y); x1 = Math.max(x1, c.x + c.w); y1 = Math.max(y1, c.y + c.h); }); return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; } return ch.view || ch.crop; }
+function isSplit(ch) { return !!(ch && ch.split && ch.split.on && multiOf(ch) !== 'seq'); }
+function dispRegion(ch) { if (multiOf(ch) === 'together' || freeGroup(ch)) { let x0 = 1, y0 = 1, x1 = 0, y1 = 0; [...ranges(ch).map(r => r.crop), ch.view].filter(Boolean).forEach(c => { x0 = Math.min(x0, c.x); y0 = Math.min(y0, c.y); x1 = Math.max(x1, c.x + c.w); y1 = Math.max(y1, c.y + c.h); }); return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; } return ch.view || ch.crop; }
 const multiOf = ch => (ch && ch.extra && ch.extra.length && !ch.free) ? (ch.multi === 'seq' ? 'seq' : 'together') : null;
 const freeGroup = ch => !!(ch && ch.free && ch.extra && ch.extra.length);
 function span(ch) { const m = multiOf(ch) || (freeGroup(ch) ? 'together' : null); if (!m) return ch.rows; const R = ranges(ch); return m === 'seq' ? R.reduce((a, r) => a + r.rows, 0) : Math.max(...R.map(r => r.rows)); }
-function togLocal(ch, r, k) { const N = r.rows; if (k <= N || ch.short !== 'repeat') return { row: k, cycle: 1, done: k > N }; return { row: ((k - 1) % N) + 1, cycle: Math.floor((k - 1) / N) + 1, done: false }; }
+function togLocal(ch, r, k) { const N = r.rows; if (k <= N || (ch.short !== 'repeat' && !ch.loop)) return { row: k, cycle: 1, done: k > N }; return { row: ((k - 1) % N) + 1, cycle: Math.floor((k - 1) / N) + 1, done: false }; }
 function seqIndex(ch, cur) { const R = ranges(ch); let s = rStart(ch); for (let i = 0; i < R.length; i++) { if (cur < s + R[i].rows) return { i, local: Math.max(0, cur - s) }; s += R[i].rows; } const l = R.length - 1; return { i: l, local: R[l].rows }; }
 const total = pt => pt.kind === 'chart' ? span(pt.chart) : textRows(pt).length;
+/* 무한 반복: 마지막 단을 뜨면 첫 단으로 돌아가 계속 이어서 세요 (cur는 계속 늘고, 보이는 단만 돌아가요) */
+function loopPos(ch, cur) { if (!ch || !ch.loop) return { row: cur, cycle: 1 }; const rs = rStart(ch), L = Math.max(1, span(ch) || 1), k = cur - rs; return { row: rs + ((k % L) + L) % L, cycle: Math.floor(k / L) + 1 }; }
 /* 반복 구간: { id, from, to, mode: 'extra'(처음 뜬 뒤 추가로 N회) | 'total'(총 N회) | 'until'(길이가 될 때까지), times, cm, gauge } */
 function repBlocks(pt) { return (pt.reps || []).filter(b => b.from <= b.to).slice().sort((a, b) => a.from - b.from); }
 const repP = b => b.mode === 'until' ? Infinity : b.mode === 'total' ? Math.max(1, b.times | 0) : Math.max(0, b.times | 0) + 1;
@@ -1123,7 +1130,7 @@ function buildTracker(p, part, host) {
     const setZoom = d => { const i = clamp(zs.indexOf(ui.zoom[part.id] || 1) + d, 0, zs.length - 1); ui.zoom[part.id] = zs[i]; saveUI(); applyZoom(); scrollToRow(false); };
     const toggleMark = on => { ctx.markEdit = on; markBtn.classList.toggle('on', on); mbar.hidden = !on; mlayer && mlayer.classList.toggle('edit', on); };
     markBtn = h('button', { class: 'tb', onclick: () => (free ? toggleHl(!ed.on) : toggleMark(!ctx.markEdit)) }, free ? '하이라이트 편집' : '마커링 편집');
-    if (multiOf(part.chart) || isSplit(part.chart)) markBtn.hidden = true;
+    if (!free && (multiOf(part.chart) || isSplit(part.chart))) markBtn.hidden = true;
     mbar = h('div', { class: 'mbar', hidden: true },
       h('span', { class: 'small muted' }, '색'),
       MARK.slice(1).map((c, i) => h('button', { class: 'msw' + (i === 0 ? ' on' : ''), 'aria-label': MARK_NAME[i + 1], style: 'background:' + c, onclick: () => { ctx.markColor = i + 1; mbar.querySelectorAll('.msw').forEach((b, k) => b.classList.toggle('on', k === i)); } })),
@@ -1210,6 +1217,7 @@ function buildTracker(p, part, host) {
       c.style.width = '100%'; c.style.height = 'auto'; c.style.display = 'block';
       const pane = h('div', { class: 'splitpane' }, c); panes.push(pane);
       R.forEach((r, i) => {
+        if (free && i === 0) { const cr = r.crop, sv = svgEl('svg', { class: 'slayer', preserveAspectRatio: 'xMidYMid meet' }), el = h('div', { class: 'cbox', style: `left:${(cr.x - rect.x) / rect.w * 100}%;top:${(cr.y - rect.y) / rect.h * 100}%;width:${cr.w / rect.w * 100}%;height:${cr.h / rect.h * 100}%` }, sv); pane.append(el); boxes.push({ i: 0, shapeBox: true, svg: sv, el, split: j, y0, y1, pane }); return; }
         const cr = r.crop, t = h('div', { class: 'tint' }), l = h('div', { class: 'hl' }), done = h('div', { class: 'rdone', hidden: true }, h('span', {}, '완료')), tag = h('i', { class: 'rtag' }, String(i + 1));
         const box = h('div', { class: 'cbox', style: `left:${(cr.x - rect.x) / rect.w * 100}%;top:${(cr.y - rect.y) / rect.h * 100}%;width:${cr.w / rect.w * 100}%;height:${cr.h / rect.h * 100}%` }, h('div', { class: 'ov' }, t, l), done, R.length > 1 ? tag : null);
         pane.append(box); boxes.push({ i, r, tint: t, hl: l, done, tag, split: j, y0, y1, pane });
@@ -1221,10 +1229,10 @@ function buildTracker(p, part, host) {
   }
   async function loadChart() {
     const pt = PT(); if (!pt) return;
-    if (isSplit(pt.chart)) return loadSplit(pt);
+    if (isSplit(pt.chart) && !(free && ed.on)) return loadSplit(pt);
     const m = multiOf(pt.chart), R = ranges(pt.chart), fg = freeGroup(pt.chart);
     let pg = pt.chart.page, region, idx = 0;
-    if (m === 'seq') { idx = seqIndex(pt.chart, pt.cur).i; pg = R[idx].page; region = idx === 0 ? (pt.chart.view || R[0].crop) : R[idx].crop; }
+    if (m === 'seq') { idx = seqIndex(pt.chart, loopPos(pt.chart, pt.cur).row).i; pg = R[idx].page; region = idx === 0 ? (pt.chart.view || R[0].crop) : R[idx].crop; }
     else if (m === 'together' || fg) { let x0 = 1, y0 = 1, x1 = 0, y1 = 0; [...R.map(r => r.crop), pt.chart.view].filter(Boolean).forEach(c => { x0 = Math.min(x0, c.x); y0 = Math.min(y0, c.y); x1 = Math.max(x1, c.x + c.w); y1 = Math.max(y1, c.y + c.h); }); region = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; }
     else region = pt.chart.view || pt.chart.crop;
     shownIdx = idx; mregion = region;
@@ -1243,6 +1251,7 @@ function buildTracker(p, part, host) {
       chartCache.set(key, canvas);
     }
     if (T !== ctx) return;
+    if (cbox && !inner.contains(cbox)) inner.replaceChildren(cbox);
     inner.querySelector('canvas')?.remove();
     if (fg) {
       inner.querySelectorAll('.cbox.xbox').forEach(n => n.remove());
@@ -1273,8 +1282,12 @@ function buildTracker(p, part, host) {
   }
   function renderShapes() {
     const pt = PT(); if (!pt || !svg || inner.hidden) return;
+    const targets = (!ed.on && boxes && boxes.some(b => b.shapeBox)) ? boxes.filter(b => b.shapeBox).map(b => ({ s: b.svg, el: b.el })) : [{ s: svg, el: cbox }];
+    targets.forEach(tg => drawShapes(pt, tg.s, tg.el));
+  }
+  function drawShapes(pt, svg, cbox) {
     const bb = cbox && cbox.getBoundingClientRect(), W = 1000, H = bb && bb.width > 0 && bb.height > 0 ? 1000 * bb.height / bb.width : 1000 / ar; svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-    const shapes = pt.shapes || [], cur = pt.cur, kids = [];
+    const shapes = pt.shapes || [], cur = loopPos(pt.chart, pt.cur).row, kids = [];
     if (!ed.on) {
       shapes.forEach(s => { if (s.b < cur) kids.push(svgEl('path', { d: shapePath(s, W, H), style: 'fill:var(--tint)', 'fill-rule': 'evenodd' })); });
       const c = shapeOf(pt, cur);
@@ -1305,6 +1318,7 @@ function buildTracker(p, part, host) {
     ed.on = on; markBtn.classList.toggle('on', on); mbar.hidden = !on;
     if (on) { const rs = rStart(pt.chart), re = rEnd(pt); ed.row = clamp(pt.cur, rs, re + 1); ed.end = ed.row; }
     if (!on && hpop) hpop.hidden = true;
+    if (isSplit(pt.chart)) loadChart();
     updHbar();
   }
   function setupEdit() {
@@ -1405,16 +1419,16 @@ function buildTracker(p, part, host) {
     if (free) {
       renderShapes();
       const pt = PT();
-      if (pt && boxes && freeGroup(pt.chart)) { const ch = pt.chart, k = pt.cur - rStart(ch) + 1, fin = k > span(ch); boxes.forEach(b => { const q = fin ? { row: b.r.rows + 1, cycle: 1, done: true } : togLocal(ch, b.r, k); paintBox(b, q.done ? b.r.rows + 1 : q.row); b.tag.textContent = (b.i + 1) + (q.cycle > 1 ? ` · ${q.cycle}회차` : ''); }); }
+      if (pt && boxes && freeGroup(pt.chart)) { const ch = pt.chart, k = pt.cur - rStart(ch) + 1, fin = !ch.loop && k > span(ch); boxes.filter(b => !b.shapeBox).forEach(b => { const q = fin ? { row: b.r.rows + 1, cycle: 1, done: true } : togLocal(ch, b.r, k); paintBox(b, q.done ? b.r.rows + 1 : q.row); b.tag.textContent = (b.i + 1) + (q.cycle > 1 ? ` · ${q.cycle}회차` : ''); }); }
       return;
     }
     const pt = PT(); if (!pt) return;
     const m = multiOf(pt.chart);
     if (isSplit(pt.chart) && boxes && boxes[0] && boxes[0].split != null) {
-      const ch = pt.chart, k = pt.cur - rStart(ch) + 1, reg = dispRegion(ch), fin = k > span(ch), tog = multiOf(ch) === 'together';
+      const ch = pt.chart, k = pt.cur - rStart(ch) + 1, kw = loopPos(ch, pt.cur).row - rStart(ch) + 1, reg = dispRegion(ch), fin = !ch.loop && k > span(ch), tog = multiOf(ch) === 'together';
       let pick = null;
       boxes.forEach(b => {
-        const q = fin ? { row: b.r.rows + 1, cycle: 1, done: !tog ? false : true } : tog ? togLocal(ch, b.r, k) : { row: k, cycle: 1, done: false };
+        const q = fin ? { row: b.r.rows + 1, cycle: 1, done: !tog ? false : true } : tog ? togLocal(ch, b.r, k) : { row: kw, cycle: 1, done: false };
         paintBox(b, q.done ? b.r.rows + 1 : q.row); b.done.hidden = !(tog && q.done);
         if (tog) b.tag.textContent = (b.i + 1) + (q.cycle > 1 ? ` · ${q.cycle}회차` : '');
         if (!q.done && !fin && !pick) { const idx = b.r.fromTop ? q.row - 1 : b.r.rows - q.row, rel = (b.r.crop.y + b.r.crop.h * (idx + .5) / b.r.rows - reg.y) / reg.h; if (rel >= b.y0 && rel < b.y1) pick = b; }
@@ -1422,12 +1436,12 @@ function buildTracker(p, part, host) {
       hl = (pick || boxes[0]).hl; return;
     }
     if (m && boxes) {
-      if (m === 'seq') { const q = seqIndex(pt.chart, pt.cur); if (q.i !== shownIdx) { loadChart(); return; } paintBox(boxes[0], q.local + 1); hl = boxes[0].hl; }
-      else { const k = pt.cur - rStart(pt.chart) + 1; const fin = k > span(pt.chart); boxes.forEach(b => { const q = fin ? { row: 0, cycle: 1, done: true } : togLocal(pt.chart, b.r, k); paintBox(b, q.done ? b.r.rows + 1 : q.row); b.tag.textContent = (b.i + 1) + (q.cycle > 1 ? ` · ${q.cycle}회차` : ''); }); const live = boxes.find(b => !b.hl.hidden); hl = live ? live.hl : boxes[0].hl; }
+      if (m === 'seq') { const q = seqIndex(pt.chart, loopPos(pt.chart, pt.cur).row); if (q.i !== shownIdx) { loadChart(); return; } paintBox(boxes[0], q.local + 1); hl = boxes[0].hl; }
+      else { const k = pt.cur - rStart(pt.chart) + 1; const fin = !pt.chart.loop && k > span(pt.chart); boxes.forEach(b => { const q = fin ? { row: 0, cycle: 1, done: true } : togLocal(pt.chart, b.r, k); paintBox(b, q.done ? b.r.rows + 1 : q.row); b.tag.textContent = (b.i + 1) + (q.cycle > 1 ? ` · ${q.cycle}회차` : ''); }); const live = boxes.find(b => !b.hl.hidden); hl = live ? live.hl : boxes[0].hl; }
       return;
     }
     if (!hl) return;
-    const N = pt.chart.rows, r = pt.cur - rStart(pt.chart) + 1, fromTop = pt.chart.fromTop;
+    const N = pt.chart.rows, r = loopPos(pt.chart, pt.cur).row - rStart(pt.chart) + 1, fromTop = pt.chart.fromTop;
     hl.hidden = r > N || r < 1;
     if (r >= 1 && r <= N) { const [t0, hh] = rowBand(pt.chart, N, fromTop, r); hl.style.top = (t0 * 100) + '%'; hl.style.height = (hh * 100) + '%'; }
     if (!free && cbox) rowLabels(cbox, { rowStart: rStart(pt.chart), fromTop, lines: pt.chart.lines, linesKey: pt.chart.linesKey, rows: N, crop: pt.chart.crop }, N, r);
@@ -1436,8 +1450,8 @@ function buildTracker(p, part, host) {
   }
   function scrollToRow(smooth) {
     if (free) {
-      const pt0 = PT(), sh = pt0 && shapeOf(pt0, pt0.cur);
-      if (!sh || !chartWrap || inner.hidden) return;
+      const pt0 = PT(), sh = pt0 && shapeOf(pt0, loopPos(pt0.chart, pt0.cur).row);
+      if (!sh || !chartWrap || inner.hidden || !cbox.isConnected) return;
       requestAnimationFrame(() => { const c = shapeCenter(sh), br = cbox.getBoundingClientRect(), sr = tmain.getBoundingClientRect(); const top = tmain.scrollTop + (br.top - sr.top) + c.y * br.height - tmain.clientHeight / 2; tmain.scrollTo({ top: Math.max(0, top), behavior: smooth ? 'smooth' : 'auto' }); });
       return;
     }
@@ -1473,32 +1487,35 @@ function buildTracker(p, part, host) {
   }
   function refresh(scroll) {
     const pt = PT(); if (!pt) return;
-    const tot = total(pt), r = currentRow(pt), rs0 = pt.kind === 'chart' ? rStart(pt.chart) : 1, fin = !Number.isFinite(r) || (pt.kind === 'chart' && r - rs0 + 1 > tot);
-    const rpl = repPlanned(pt), totP = tot + rpl.x, doneCount = (pt.kind === 'chart' ? clamp(pt.cur - rs0, 0, tot) : doneMap(pt).size) + repDone(pt);
+    const tot = total(pt), r = currentRow(pt), rs0 = pt.kind === 'chart' ? rStart(pt.chart) : 1, loop = pt.kind === 'chart' && !!pt.chart.loop;
+    const lp = pt.kind === 'chart' ? loopPos(pt.chart, r) : { row: r, cycle: 1 }, rd = lp.row;
+    const fin = !Number.isFinite(r) || (pt.kind === 'chart' && !loop && r - rs0 + 1 > tot);
+    const rpl = repPlanned(pt), totP = tot + rpl.x, doneCount = (pt.kind === 'chart' ? (loop ? clamp(rd - rs0, 0, tot) : clamp(pt.cur - rs0, 0, tot)) : doneMap(pt).size) + repDone(pt);
     barI.style.width = (totP ? Math.min(100, doneCount / totP * 100) : 0) + '%';
-    const cnt = rpl.unk ? `누적 ${doneCount}단` : `${doneCount}/${totP}단`;
+    const cnt = loop ? `${lp.cycle}회차 · ${doneCount}/${totP}단` : rpl.unk ? `누적 ${doneCount}단` : `${doneCount}/${totP}단`;
     const infos = fin ? [] : rowInfoFor(pt, r), stTot = infos.reduce((a, t) => a + (t.st || 0), 0);
-    const notes = (!fin && pt.kind === 'chart' && pt.text && pt.text.lines) ? pt.text.lines.filter(L => r >= L.a && r <= L.b) : [];
+    const notes = (!fin && pt.kind === 'chart' && pt.text && pt.text.lines) ? pt.text.lines.filter(L => rd >= L.a && rd <= L.b) : [];
     c1.replaceChildren();
     if (fin) c1.append('완료 · 모든 단을 다 떴어요');
     else {
       const sd = sideOf(pt, r);
-      const cl = (pt.kind === 'chart' ? (pt.counts || []) : pt.text.lines).find(L => r >= L.a && r <= L.b);
-      c1.append(...[h('b', {}, `${r}단`), stTot ? h('b', { class: 'stc' }, `${stTot}코`) : null, ' ', h('span', { class: 'hlmark' }, sideLabel(pt, sd.rs)), ' ',
+      const cl = (pt.kind === 'chart' ? (pt.counts || []) : pt.text.lines).find(L => rd >= L.a && rd <= L.b);
+      c1.append(...[h('b', {}, `${rd}단`), stTot ? h('b', { class: 'stc' }, `${stTot}코`) : null, ' ', h('span', { class: 'hlmark' }, sideLabel(pt, sd.rs)), ' ',
         h('span', { class: 'dirchip' }, (sd.dir === 'rtl' ? '← 오른쪽' : '→ 왼쪽') + (pt.mode === 'round' ? ' · 원통' : '')),
-        pt.kind === 'chart' && multiOf(pt.chart) ? ' ' : null, pt.kind === 'chart' && multiOf(pt.chart) ? h('span', { class: 'dirchip' }, multiOf(pt.chart) === 'seq' ? `범위 ${seqIndex(pt.chart, r).i + 1}/${ranges(pt.chart).length}` : ranges(pt.chart).map((x, i) => { const q = togLocal(pt.chart, x, r - rStart(pt.chart) + 1); return q.done ? `${i + 1}: 완료` : `${i + 1}: ${x.rowStart + q.row - 1}단`; }).join(' · ')) : null,
-        cl && cl.s ? ' ' : null, cl && cl.s ? h('span', { class: 'dirchip' }, `${cl.s}코`) : null].filter(x => x !== null));
-      const rb = repAt(pt, r);
+        pt.kind === 'chart' && multiOf(pt.chart) ? ' ' : null, pt.kind === 'chart' && multiOf(pt.chart) ? h('span', { class: 'dirchip' }, multiOf(pt.chart) === 'seq' ? `범위 ${seqIndex(pt.chart, rd).i + 1}/${ranges(pt.chart).length}` : ranges(pt.chart).map((x, i) => { const q = togLocal(pt.chart, x, r - rStart(pt.chart) + 1); return q.done ? `${i + 1}: 완료` : `${i + 1}: ${x.rowStart + q.row - 1}단`; }).join(' · ')) : null,
+        cl && cl.s ? ' ' : null, cl && cl.s ? h('span', { class: 'dirchip' }, `${cl.s}코`) : null,
+        loop ? ' ' : null, loop ? h('span', { class: 'dirchip repchip' }, `무한 반복 · ${lp.cycle}회차`) : null].filter(x => x !== null));
+      const rb = repAt(pt, rd);
       if (rb && !repEnded(pt, rb)) c1.append(...[' ', h('span', { class: 'dirchip repchip' }, repLabel(pt, rb)), rb.mode === 'until' ? h('button', { class: 'btn sm', style: 'margin-left:6px', onclick: async () => {
         if (!await askConfirm(`${rb.from}~${rb.to}단 반복을 여기서 끝낼까요? 다음 단부터 이어서 떠요.`, '반복 끝내기')) return;
         const q = PT(); q.rcEnd = Object.assign({}, q.rcEnd, { [rb.id]: true }); if (q.kind === 'chart') q.cur = rb.to + 1; touch(P()); refresh(true); } }, '반복 끝내기') : null].filter(Boolean));
     }
     c3.hidden = !infos.length; c3.replaceChildren(...infos.map(t => h('div', {}, t.tag || '', infos.length > 1 ? `${t.st}코 · ` : '', t.delta ? `(${t.delta > 0 ? '늘림 +' : '줄임 '}${t.delta}) ` : '', t.text)));
-    renderNotes(r, fin, scroll);
-    c3.onclick = () => modal(`${r}단 뜨는 법`, [...notes.map(L => h('p', { style: 'white-space:pre-wrap' }, h('b', {}, `서술 (${L.a === L.b ? L.a + '단' : L.a + '~' + L.b + '단'}) `), L.t)), ...infos.map(t => h('p', {}, (t.tag ? h('b', {}, t.tag) : ''), `총 ${t.st}코 · `, t.text, t.delta ? ` (콧수 ${t.delta > 0 ? '+' : ''}${t.delta})` : ''))], [{ label: '닫기', cls: 'pri', val: null }]);
+    renderNotes(rd, fin, scroll);
+    c3.onclick = () => modal(`${rd}단 뜨는 법`, [...notes.map(L => h('p', { style: 'white-space:pre-wrap' }, h('b', {}, `서술 (${L.a === L.b ? L.a + '단' : L.a + '~' + L.b + '단'}) `), L.t)), ...infos.map(t => h('p', {}, (t.tag ? h('b', {}, t.tag) : ''), `총 ${t.st}코 · `, t.text, t.delta ? ` (콧수 ${t.delta > 0 ? '+' : ''}${t.delta})` : ''))], [{ label: '닫기', cls: 'pri', val: null }]);
     const le = lastLog(pt);
     ctx.lastT = le ? le.t : null; ctx.relEl = null; c2.replaceChildren();
-    if (le) { ctx.relEl = h('b', {}, rel(le.t)); c2.append(`${cnt} · 마지막 ${le.r}단 `, ctx.relEl, ` · ${md(le.t)} ${fmtTime(le.t)}`); }
+    if (le) { ctx.relEl = h('b', {}, rel(le.t)); c2.append(`${cnt} · 마지막 ${pt.kind === 'chart' ? loopPos(pt.chart, le.r).row : le.r}단 `, ctx.relEl, ` · ${md(le.t)} ${fmtTime(le.t)}`); }
     else c2.append(`${cnt} · 아직 체크 없음`);
     nextBtn.disabled = fin;
     prevBtn.disabled = !pt.log.length && !(pt.kind === 'chart' && pt.cur > rs0);
@@ -1516,14 +1533,15 @@ function buildTracker(p, part, host) {
   }
   function next() {
     const pt = PT(); if (!pt) return;
-    const r = currentRow(pt); if (!Number.isFinite(r) || (pt.kind === 'chart' && r > rStart(pt.chart) + span(pt.chart) - 1)) return;
-    const e = { r, t: Date.now() }, b = repAt(pt, r); if (b) e.p = repPass(pt, b);
+    const r = currentRow(pt); if (!Number.isFinite(r) || (pt.kind === 'chart' && !pt.chart.loop && r > rStart(pt.chart) + span(pt.chart) - 1)) return;
+    const rr = pt.kind === 'chart' ? loopPos(pt.chart, r).row : r;
+    const e = { r, t: Date.now() }, b = repAt(pt, rr); if (b) e.p = repPass(pt, b);
     const before = pt.cur, beforeRc = clone(pt.rc || {}); pt.log.push(e);
     let looped = false;
-    if (b && r === b.to && repPass(pt, b) + 1 < repP(b) && (pt.kind === 'chart' || textRows(pt).filter(x => x >= b.from && x <= b.to).every(x => doneMap(pt).has(x)))) { pt.rc = Object.assign({}, pt.rc, { [b.id]: repPass(pt, b) + 1 }); looped = true; }
-    if (pt.kind === 'chart') pt.cur = looped ? b.from : r + 1;
+    if (b && rr === b.to && repPass(pt, b) + 1 < repP(b) && (pt.kind === 'chart' || textRows(pt).filter(x => x >= b.from && x <= b.to).every(x => doneMap(pt).has(x)))) { pt.rc = Object.assign({}, pt.rc, { [b.id]: repPass(pt, b) + 1 }); looped = true; }
+    if (pt.kind === 'chart') pt.cur = looped ? r - (rr - b.from) : r + 1;
     touch(P()); refresh(true);
-    toast(`${r}단 체크` + (looped ? ` · ${repLabel(pt, b)} 시작` : ` · ${fmtTime(e.t, true)}`), { label: '되돌리기', fn: () => { const q = PT(); const i = q.log.indexOf(e); if (i >= 0) q.log.splice(i, 1); if (q.kind === 'chart') q.cur = before; q.rc = beforeRc; touch(P()); refresh(true); } });
+    toast(`${rr}단 체크` + (pt.kind === 'chart' && pt.chart.loop && loopPos(pt.chart, pt.cur).cycle > loopPos(pt.chart, r).cycle ? ' · 처음 단으로 돌아가요' : '') + (looped ? ` · ${repLabel(pt, b)} 시작` : ` · ${fmtTime(e.t, true)}`), { label: '되돌리기', fn: () => { const q = PT(); const i = q.log.indexOf(e); if (i >= 0) q.log.splice(i, 1); if (q.kind === 'chart') q.cur = before; q.rc = beforeRc; touch(P()); refresh(true); } });
   }
   function undo() {
     const pt = PT(); if (!pt) return;
@@ -1726,13 +1744,16 @@ function openSetup(pid, partId, opts = {}) {
   const multiSeg = seg([['together', '동시에 뜨기'], ['seq', '순서대로 뜨기']], () => d.chart.multi === 'seq' ? 'seq' : 'together', v => { d.chart.multi = v; chainSeq(); selectRange(sel); });
   const shortSeg = seg([['stop', '짧은 범위는 멈추기'], ['repeat', '짧은 범위는 반복']], () => d.chart.short === 'repeat' ? 'repeat' : 'stop', v => { d.chart.short = v; updMulti(); });
   const shortField = h('div', { style: 'margin-top:8px' }, shortSeg);
+  const loopIn = h('input', { type: 'checkbox', onchange: e => { d.chart.loop = e.target.checked; updMulti(); } }); loopIn.checked = !!d.chart.loop;
+  const loopField = h('label', { class: 'loopchk' }, loopIn, h('span', {}, h('b', {}, '끝나면 처음부터 계속 반복 (무한 반복)'), h('small', {}, '마지막 단을 뜨면 첫 단으로 돌아가 회차를 세며 계속 이어져요. 범위가 여러 개면 범위마다 자기 단 수대로 돌아가요.')));
   const multiField = h('div', { style: 'margin-bottom:10px' }, multiSeg, shortField, multiHint);
   function updMulti() {
     const n = 1 + d.chart.extra.length, all = [d.chart, ...d.chart.extra];
     multiField.hidden = n < 2;
     if (d.chart.multi === 'seq') multiHint.textContent = '범위 1을 다 뜨면 범위 2로 이어서 넘어가요. 다음 범위의 시작 단은 자동으로 이어지고, 범위마다 페이지를 따로 고를 수 있어요.';
     else { const rs = all.map(x => x.rows || 0), diff = rs.some(v => v !== rs[0]); multiHint.textContent = diff ? `범위마다 단 수가 달라요 (${rs.map((v, k) => `${k + 1}번 ${v}단`).join(', ')}). ` + (d.chart.short === 'repeat' ? '짧은 범위는 끝 단까지 뜨면 다시 첫 단으로 돌아가 반복하고, 가장 긴 범위가 끝나면 완료돼요.' : '짧은 범위는 다 뜨면 회색으로 멈춰요.') : '모든 범위의 같은 단을 한꺼번에 체크해요. 범위들은 같은 페이지에 있어야 해요.'; }
-    shortField.hidden = d.chart.multi === 'seq' || !all.some(x => (x.rows || 0) !== (all[0].rows || 0));
+    if (d.chart.loop && d.chart.multi !== 'seq' && n > 1) multiHint.textContent = '무한 반복이 켜져 있어서 모든 범위가 각자 끝 단까지 뜨면 첫 단으로 돌아가 계속 이어져요.';
+    shortField.hidden = !!d.chart.loop || d.chart.multi === 'seq' || !all.some(x => (x.rows || 0) !== (all[0].rows || 0));
   }
   function renderRangeBar() {
     const n = 1 + d.chart.extra.length;
@@ -1766,7 +1787,7 @@ function openSetup(pid, partId, opts = {}) {
   const splitField = h('div', { class: 'field' }, h('label', {}, '세로로 긴 차트 나눠 보기'), splitSeg, splitHint);
   function updSplit() {
     const on = !!(d.chart.split && d.chart.split.on);
-    splitField.hidden = !!d.chart.free || (d.chart.extra.length > 0 && d.chart.multi === 'seq');
+    splitField.hidden = d.chart.extra.length > 0 && d.chart.multi === 'seq' && !d.chart.free;
     splitHint.textContent = on ? '도안 위 보라색 점선을 위아래로 끌어서 나눌 위치를 정해요. 점선 위쪽은 왼쪽, 아래쪽은 오른쪽에 나란히 보여요.' + (d.chart.extra.length ? ' 범위 여러 개를 모두 감싸는 영역을 기준으로 나눠요.' : d.chart.view ? ' 파랑 범위를 기준으로 나눠요.' : '') : '세로로 긴 차트를 두 부분으로 잘라 나란히 보여줘요. 가로 화면에서 보기 좋아요.';
   }
   const symInfo = h('p', { class: 'hint' });
@@ -1794,7 +1815,7 @@ function openSetup(pid, partId, opts = {}) {
     symBtn.disabled = false; updSym();
   }
   const chartSec = h('div', {},
-    h('div', { class: 'field' }, h('label', {}, '차트 범위'), fileNote, rangeBar, multiField, pageBar, viewTools,
+    h('div', { class: 'field' }, h('label', {}, '차트 범위'), fileNote, rangeBar, multiField, loopField, pageBar, viewTools,
       holder, helpLine, helpBox),
     h('div', { class: 'two field' }, h('div', {}, h('label', { class: 'lab' }, '시작 단'), rsIn), h('div', {}, h('label', { class: 'lab' }, '끝 단'), reIn)),
     h('div', { class: 'field', style: 'margin-top:-8px' }, rowsInfo, h('p', { class: 'hint' }, '이 차트가 몇 단부터 몇 단까지인지 넣어 주세요. 예: 49~96단 차트면 시작 49, 끝 96. 총 단 수는 자동으로 계산돼요.')),
@@ -1813,7 +1834,7 @@ function openSetup(pid, partId, opts = {}) {
   }
   function drawRect() {
     const c = E().crop;
-    { const on = !!(d.chart.split && d.chart.split.on) && !d.chart.free && !(d.chart.extra.length && d.chart.multi === 'seq') && (E().page || 1) === (d.chart.page || 1), reg = dispRegion(Object.assign({}, d.chart, { multi: d.chart.extra.length ? 'together' : undefined }));
+    { const on = !!(d.chart.split && d.chart.split.on) && !(d.chart.extra.length && d.chart.multi === 'seq' && !d.chart.free) && (E().page || 1) === (d.chart.page || 1), reg = dispRegion(Object.assign({}, d.chart, { multi: d.chart.extra.length ? 'together' : undefined }));
       splitLine.hidden = !on; if (on) { const y = d.chart.split.y == null ? .5 : d.chart.split.y; Object.assign(splitLine.style, { left: reg.x * 100 + '%', width: reg.w * 100 + '%', top: (reg.y + y * reg.h) * 100 + '%' }); } }
     othersEl.replaceChildren(...[d.chart, ...d.chart.extra].map((x, k) => (k === sel || (x.page || d.chart.page || 1) !== (E().page || 1)) ? null : h('div', { class: 'orect', style: `left:${x.crop.x * 100}%;top:${x.crop.y * 100}%;width:${x.crop.w * 100}%;height:${x.crop.h * 100}%` }, h('b', {}, '범위 ' + (k + 1)))).filter(Boolean));
     rectEl.style.cssText = `left:${c.x * 100}%;top:${c.y * 100}%;width:${c.w * 100}%;height:${c.h * 100}%`;
@@ -1933,7 +1954,7 @@ function openSetup(pid, partId, opts = {}) {
         if (d.chart.multi !== 'seq') x.page = d.chart.page; }
       if (!d.chart.extra.length) delete d.chart.multi;
       if (d.chart.split && d.chart.split.on) {
-        if (d.chart.free || (d.chart.extra.length && d.chart.multi === 'seq')) d.chart.split.on = false;
+        if (!d.chart.free && d.chart.extra.length && d.chart.multi === 'seq') d.chart.split.on = false;
         else if (d.chart.split.y == null) d.chart.split.y = .5;
       }
       d.text.lines = parseText(d.text.raw || '', d.needle === 'crochet');
@@ -2233,6 +2254,7 @@ function rowInfoFor(pt, r) {
   if (pt.kind !== 'chart' || pt.chart.free) return [];
   const m = multiOf(pt.chart), R = ranges(pt.chart), rs = rStart(pt.chart);
   const withSym = (x, i) => Object.assign({}, x, { sym: i === 0 ? pt.chart.sym : (pt.chart.extra[i - 1] || {}).sym });
+  if (m !== 'together') r = loopPos(pt.chart, r).row;
   if (!m) { const t = rowTextOf(pt, withSym(R[0], 0), r); return t ? [Object.assign({ tag: '' }, t)] : []; }
   if (m === 'seq') { const q = seqIndex(pt.chart, r), x = withSym(R[q.i], q.i), t = rowTextOf(pt, x, x.rowStart + q.local); return t ? [Object.assign({ tag: '' }, t)] : []; }
   const out = [];
@@ -2362,7 +2384,7 @@ function openDrawer(p) {
   const sec = (title, kids) => { kids = kids.filter(Boolean); return kids.length ? h('section', { class: 'dsec' }, h('h3', {}, title), ...kids) : null; };
   const viewToggles = ch ? [
     sw('차트 밖도 같이 보기', !!ch.view, false, () => { if (ch.view) { ch.viewSaved = ch.view; ch.view = null; chartCache.clear(); touch(p); close(); route(); return; } if (!ch.viewSaved) { close(); openSetup(p.id, part.id, { tab: 2, note: '‘차트 밖도 같이 보기’를 고르고 파랑 범위를 정한 뒤 저장해 주세요' }); return; } ch.view = ch.viewSaved; chartCache.clear(); touch(p); close(); route(); }),
-    sw('세로로 긴 차트 나눠 보기', isSplit(ch), !!ch.free || multiOf(ch) === 'seq', () => { const first = !ch.split || ch.split.y == null; ch.split = Object.assign({ y: .5 }, ch.split, { on: !isSplit(ch) }); touch(p); close(); if (isSplit(ch) && first) { openSetup(p.id, part.id, { tab: 2, note: '보라색 점선을 끌어서 나눌 위치를 정한 뒤 저장해 주세요' }); return; } chartCache.clear(); route(); })
+    sw('세로로 긴 차트 나눠 보기', isSplit(ch), multiOf(ch) === 'seq', () => { const first = !ch.split || ch.split.y == null; ch.split = Object.assign({ y: .5 }, ch.split, { on: !isSplit(ch) }); touch(p); close(); if (isSplit(ch) && first) { openSetup(p.id, part.id, { tab: 2, note: '보라색 점선을 끌어서 나눌 위치를 정한 뒤 저장해 주세요' }); return; } chartCache.clear(); route(); })
   ] : [];
   const panel = h('aside', { class: 'drawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': '메뉴' },
     h('div', { class: 'dhead' }, h('b', {}, part ? part.name : p.name),

@@ -287,6 +287,13 @@ textarea.inp{min-height:180px;resize:vertical;line-height:1.55}
 .dsw .knob::after{content:'';position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}
 .dsw .knob.on{background:var(--accent)}.dsw .knob.on::after{left:19px}
 .menubtn{color:var(--ink)}
+.tcrep{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-top:8px}
+.tcrep .inp{display:inline-block;min-height:38px;padding:4px 8px}
+.tcissues{display:flex;flex-direction:column;gap:4px;margin:6px 0 10px}
+.tcrow{font-size:13px;color:var(--ink)}
+.tcrow.bad{color:var(--danger);font-weight:600}
+.tcwarn{margin:0;font-size:13px;color:var(--danger)}
+.tcprev{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
 .libsearch{padding:10px 12px;border-radius:12px;background:var(--accent-soft)}
 .libhits{display:flex;flex-direction:column;gap:6px;margin-top:6px}
 .libhit{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;padding:8px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
@@ -904,7 +911,8 @@ async function openNewProject() {
   const pdfBtn = h('button', { class: 'btn', type: 'button', style: 'flex:1', onclick: () => pick('application/pdf,.pdf', false) }, 'PDF로 시작하기');
   const photoBtn = h('button', { class: 'btn', type: 'button', style: 'flex:1', onclick: () => pick('image/*', true) }, '사진으로 시작하기');
   const ok = await modal('새 프로젝트', [h('div', { class: 'field' }, name), h('div', { class: 'row2', style: 'gap:8px' }, pdfBtn, photoBtn), fl,
-    h('p', { class: 'hint' }, '사진은 촬영하거나 사진 보관함에서 여러 장을 고를 수 있어요. 도안을 정면에서 평평하게 찍으면 범위가 잘 맞아요.')], [{ label: '취소', val: false }, { label: '만들기', cls: 'pri', val: true }]);
+    h('p', { class: 'hint' }, '사진은 촬영하거나 사진 보관함에서 여러 장을 고를 수 있어요. 도안을 정면에서 평평하게 찍으면 범위가 잘 맞아요.'),
+    h('button', { class: 'btn', type: 'button', style: 'width:100%;margin-top:4px', onclick: () => { document.querySelectorAll('.dlg').forEach(d => d.closest('.layer, .dlgwrap, .modal') ? d.closest('.layer, .dlgwrap, .modal').remove() : d.remove()); openTextChart(name.value.trim()); } }, '✍︎ 서술로 차트 만들기')], [{ label: '취소', val: false }, { label: '만들기', cls: 'pri', val: true }]);
   if (!ok) return;
   const p = { id: uid(), name: name.value.trim() || '새 프로젝트', u: Date.now(), parts: [], file: null };
   projects[p.id] = p;
@@ -2190,6 +2198,10 @@ async function recognizeRange(src, R, rot) {
   for (let i = 0; i < W * H; i++) lum[i] = .299 * px[i * 4] + .587 * px[i * 4 + 1] + .114 * px[i * 4 + 2];
   let ys = findLines(lum, W, H, true, .5), xs = findLines(lum, W, H, false, .45);
   const rows = R.rows;
+  /* 범위를 칸 테두리에 딱 맞게 잡아 바깥 선이 잘린 경우: 가장자리에 한 칸만큼 비어 있으면 선을 채워 넣어요 */
+  const padEdges = (a, len) => { if (a.length < 2) return a; const d = (a[a.length - 1] - a[0]) / (a.length - 1); a = a.slice(); if (a[0] > d * .6) a.unshift(Math.max(0, a[0] - d)); if (len - a[a.length - 1] > d * .6) a.push(Math.min(len, a[a.length - 1] + d)); return a; };
+  if (regular(xs)) xs = padEdges(xs, W);
+  if (regular(ys) && ys.length - 1 !== rows) ys = padEdges(ys, H);
   let gridOk = true;
   if (!(ys.length - 1 === rows && regular(ys))) { gridOk = false; ys = Array.from({ length: rows + 1 }, (_, i) => i * H / rows); }
   if (!regular(xs)) { gridOk = false; const ch = H / rows, cols = Math.max(1, Math.round(W / ch)); xs = Array.from({ length: cols + 1 }, (_, i) => i * W / cols); }
@@ -2583,6 +2595,224 @@ function tipBanner(key, text) {
   if (seen(key)) return null;
   const b = h('div', { class: 'tipbar', role: 'note' }, h('span', { style: 'flex:1' }, '💡 ', text), h('button', { type: 'button', 'aria-label': '안내 닫기', onclick: () => { markSeen(key); b.remove(); } }, '알겠어요'));
   return b;
+}
+
+/* ---------- 서술 → 차트 만들기 ---------- */
+const TC_KNIT = ['겉', '겉뜨기', '겉뜨', 'k', 'knit', '메리야스'], TC_PURL = ['안', '안뜨기', '안뜨', 'p', 'purl'];
+function tcIndex() {
+  const byName = new Map(), byWs = new Map(), put = (m, k, v) => { k = normQ(k); if (k && !m.has(k)) m.set(k, v); };
+  TC_KNIT.forEach(a => put(byName, a, { d: dict.symbols.knit })); TC_PURL.forEach(a => put(byName, a, { d: dict.symbols.purl }));
+  TC_PURL.forEach(a => put(byWs, a, { d: dict.symbols.knit })); TC_KNIT.forEach(a => put(byWs, a, { d: dict.symbols.purl }));
+  Object.values(dict.symbols).forEach(x => { if (['knit', 'purl', 'cablex'].includes(x.id)) return; put(byName, x.name, { d: x }); if (x.rs) put(byName, x.rs, { d: x }); if (x.ws) put(byWs, x.ws, { d: x }); });
+  SYMLIB.forEach(x => { put(byName, x.n, { l: x }); (x.a || []).forEach(a => put(byName, a, { l: x })); if (x.rs) put(byName, x.rs, { l: x }); if (x.ws) put(byWs, x.ws, { l: x }); });
+  return { byName, byWs };
+}
+function tcMeta(hit, name) {
+  if (!hit) return { id: '?' + normQ(name), unknown: true, name, kind: 'other', w: 1, consume: 1, delta: 0 };
+  const x = hit.d, l = hit.l || (x && SYMLIB.find(y => normQ(y.n) === normQ(x.name)));
+  const kind = x ? x.kind : l.k, delta = Number(x ? x.delta : l.d) || 0, nm = x ? x.name : l.n, w = (l && l.w) || 1;
+  const keys = [nm, ...((l && l.a) || [])].join(' ').toLowerCase();
+  const consume = kind === 'cable' ? w : kind === 'dec' ? 1 - delta : kind === 'inc' ? (/한 코에|kfb|k1 yo k1/.test(keys) ? 1 : 0) : kind === 'none' ? 0 : 1;
+  const abbr = ((l && l.a) || []).find(a => /^[a-z0-9]{1,4}$/i.test(a.replace(/\s/g, ''))) || '';
+  return { id: x ? 'd:' + x.id : 'l:' + l.n, dsym: x || null, lib: x ? null : l, name: nm, kind, delta, w, consume, abbr: abbr.toUpperCase(), keys };
+}
+function tcSplit(s) { const out = []; let d = 0, cur = ''; for (const ch of s) { if ('([{'.includes(ch)) d++; if (')]}'.includes(ch)) d = Math.max(0, d - 1); if (d === 0 && /[,，、;]/.test(ch)) { if (cur.trim()) out.push(cur.trim()); cur = ''; } else cur += ch; } if (cur.trim()) out.push(cur.trim()); return out; }
+function tcParse(str, idx) {
+  str = str.replace(/(^|[,\s(])\*([^*()]+)\*/g, '$1($2)');
+  const known = t => idx.byName.has(normQ(t)) || idx.byWs.has(normQ(t));
+  const tok = t => {
+    t = t.trim().replace(/[.。]+$/, '').replace(/^(?:그\s*다음|다음으로|그리고)\s*/, ''); let m;
+    if ((m = t.match(/^(?:마지막\s*)?(\d+)\s*코\s*(?:가|를|만)?\s*남(?:을|길|기)?\s*(?:때|떄|떼)\s*까지\s*(.+)$/))) return { t: 'var', item: tok(m[2]), tail: +m[1] };
+    if ((m = t.match(/^(.+?)\s*(?:을|를)?\s*마지막\s*(\d+)\s*코\s*(?:가|를)?\s*남(?:을|길)?\s*(?:때|떄)\s*까지$/))) return { t: 'var', item: tok(m[1]), tail: +m[2] };
+    if ((m = t.match(/^다음\s*마커\s*(?:까지|전까지)\s*(.+)$/)) || (m = t.match(/^(.+?)\s*(?:을|를)?\s*다음\s*마커\s*(?:까지|전까지)$/))) return { t: 'var', item: tok(m[1]), tail: null };
+    if ((m = t.match(/^(?:끝까지|마지막까지|남은\s*코\s*(?:모두|전부))\s*(.+)$/)) || (m = t.match(/^(.+?)\s*(?:을|를)?\s*(?:끝까지|마지막까지)(?:\s*반복)?$/))) return { t: 'var', item: tok(m[1]), tail: null };
+    if (/마커/.test(t)) return { t: 'mk' };
+    if ((m = t.match(/^[(\[]\s*([\s\S]+)\s*[)\]]\s*(?:[*×xX]\s*(\d+)\s*(?:번|회)?|(\d+)\s*(?:번|회))?\s*(?:반복)?$/))) { const items = tcParse(m[1], idx), n = +(m[2] || m[3] || 0); return n ? { t: 'grp', items, n } : { t: 'var', item: { t: 'grp', items, n: 1 }, tail: null }; }
+    if (!known(t) && (m = t.match(/^(.+?)\s*(\d+)\s*(?:코|번|회)?$/))) return { t: 'st', name: m[1].trim(), n: +m[2] };
+    return { t: 'st', name: t, n: 1 };
+  };
+  return tcSplit(str).map(tok);
+}
+function tcFixed(it, ws, idx) {
+  if (it.t === 'mk') return 0; if (it.t === 'var') return null;
+  if (it.t === 'st') return it.n * tcResolve(it.name, ws, idx).consume;
+  let s = 0; for (const x of it.items) { const v = tcFixed(x, ws, idx); if (v == null) return null; s += v; } return s * it.n;
+}
+function tcResolve(name, ws, idx) { const k = normQ(name); return tcMeta(ws ? (idx.byWs.get(k) || idx.byName.get(k)) : idx.byName.get(k), name); }
+function tcExpand(items, total, ws, idx) {
+  const cells = [], marks = [], errs = []; let used = 0;
+  const vi = items.findIndex(x => x.t === 'var'); if (items.filter(x => x.t === 'var').length > 1) errs.push('‘끝까지/남을 때까지’ 같은 표현이 한 단에 두 번 있어서 계산이 어려워요');
+  let fill = 0;
+  if (vi >= 0) {
+    let before = 0, rest = 0, ok = true;
+    items.forEach((x, i) => { if (i === vi) return; const v = tcFixed(x, ws, idx); if (v == null) { ok = false; return; } if (i < vi) before += v; else rest += v; });
+    const v = items[vi], tail = v.tail != null ? v.tail : rest, unit = tcFixed(v.item, ws, idx) || 1;
+    if (v.tail != null && v.tail !== rest && ok) errs.push(`‘마지막 ${v.tail}코’라고 했는데 그 뒤에 뜨는 코가 ${rest}코예요`);
+    const left = total - before - tail;
+    if (left < 0) errs.push('남은 코가 모자라요'); else if (left % unit) errs.push(`반복 묶음(${unit}코)이 남은 ${left}코에 딱 맞지 않아요`);
+    fill = Math.max(0, Math.floor(left / unit));
+  }
+  const add = (it, times) => {
+    for (let r = 0; r < times; r++) {
+      if (it.t === 'mk') marks.push(cells.reduce((a, c) => a + c.w, 0));
+      else if (it.t === 'st') { const m = tcResolve(it.name, ws, idx); for (let k = 0; k < it.n; k++) { cells.push(m); used += m.consume; } }
+      else if (it.t === 'grp') it.items.forEach(x => add(x, 1)), r += 0;
+      if (it.t === 'grp') for (let q = 1; q < it.n; q++) it.items.forEach(x => add(x, 1));
+    }
+  };
+  items.forEach((x, i) => { if (i === vi) add(x.item, fill); else add(x, 1); });
+  const produced = cells.reduce((a, c) => a + c.consume + c.delta, 0);
+  if (used !== total && !errs.length) errs.push(`뜬 코가 ${used}코인데 이 단의 콧수는 ${total}코예요`);
+  return { cells, marks, used, produced, errs };
+}
+function tcRows(raw) {
+  const rows = [], info = { total: null, cm: null }; let auto = 0;
+  const tm = raw.match(/총\s*(?:콧수|코\s*수|코)?\s*(?:는|은|가|이)?\s*(\d+)\s*코/) || raw.match(/(\d+)\s*코\s*(?:로|를)?\s*(?:시작|잡)/); if (tm) info.total = +tm[1];
+  const cm = raw.match(/(\d+(?:\.\d+)?)\s*(?:cm|센티|센치)/i); if (cm) info.cm = +cm[1];
+  for (const line0 of raw.split(/\r?\n/)) {
+    const line = line0.trim(); if (!line) continue;
+    const rm = line.match(/(?:^|[\s(\[])(\d+)\s*단/) || line.match(/(?:^|[\s(\[])(?:R|Row|Rnd|Round)\s*\.?\s*(\d+)/i);
+    let content = null, prefix = '';
+    const arrow = line.match(/^(.*?)(?:>>|=>|→|➡|:|：)\s*([\s\S]*)$/);
+    if (rm && arrow && arrow[1].includes(rm[1])) { prefix = arrow[1]; content = arrow[2]; }
+    else if (rm) { const pm = line.match(/^\s*[(\[]([^)\]]*)[)\]]\s*([\s\S]*)$/); if (pm && pm[1].includes(rm[1])) { prefix = pm[1]; content = pm[2]; } else { prefix = line.slice(0, rm.index + rm[0].length); content = line.slice(rm.index + rm[0].length).replace(/^\s*(?:겉면|안면|RS|WS)?\s*[:.)\]-]?\s*/i, ''); } }
+    else if (/[,，]/.test(line) && !/총|cm|센티/i.test(line)) content = line;
+    if (content == null) continue;
+    const NOTE = /\s*(?:이걸|이것을|이거|이렇게|총\s*(?:콧수|코\s*수|\d+\s*코)|\d+(?:\.\d+)?\s*(?:cm|센티|센치)|콧수는)[\s\S]*$/i;
+    content = content.split(/[.。](?=\s|$)/).map(t => t.replace(NOTE, '')).filter(t => t.trim()).join(', ');
+    const side = /안면|WS/i.test(prefix) ? 'WS' : /겉면|RS/i.test(prefix) ? 'RS' : null;
+    const name = prefix.replace(/[()[\]]/g, ' ').replace(/\d+\s*단|겉면|안면|RS|WS|R(?:ow|nd)?\s*\d+/gi, ' ').replace(/\s+/g, ' ').trim();
+    rows.push({ num: rm ? +rm[1] : ++auto, side, content, name });
+  }
+  return { rows, info };
+}
+function tcBuild(raw, total, mode) {
+  const idx = tcIndex(), { rows, info } = tcRows(raw), issues = [];
+  if (!rows.length) return { rows: [], issues: ['단 줄을 찾지 못했어요. “1단: 겉 2, 안 2 …”처럼 단 번호와 함께 적어 주세요.'], info };
+  total = total || info.total;
+  if (!total) return { rows: [], issues: ['시작 콧수를 넣어 주세요.'], info };
+  let cur = total, first = rows[0].side || 'RS';
+  const out = rows.map((r, i) => {
+    const side = mode === 'round' ? 'RS' : (r.side || ((i % 2 === 0) === (first === 'RS') ? 'RS' : 'WS')), ws = side === 'WS';
+    const items = tcParse(r.content, idx), ex = tcExpand(items, cur, ws, idx);
+    ex.errs.forEach(e => issues.push(`${r.num}단: ${e}`));
+    const unk = [...new Set(ex.cells.filter(c => c.unknown).map(c => c.name))]; if (unk.length) issues.push(`${r.num}단: 모르는 표현 ${unk.map(u => `“${u}”`).join(', ')} → 차트에 ?로 그렸어요`);
+    const res = Object.assign({ num: r.num, side, start: cur, name: r.name }, ex); cur = ex.produced; return res;
+  });
+  const nums = out.map(r => r.num); if (nums.some((n, i) => i && n !== nums[i - 1] + 1)) { issues.push('단 번호가 1씩 이어지지 않아서 순서대로 다시 매겼어요'); out.forEach((r, i) => { r.num = nums[0] + i; }); }
+  return { rows: out, issues, info, total, firstSide: first, name: (rows.find(r => r.name) || {}).name || '' };
+}
+function tcGlyph(x, m, X, Y, w, s) {
+  const cx = X + w / 2, cy = Y + s / 2, k = m.keys || '', ink = '#111';
+  x.save(); x.strokeStyle = ink; x.fillStyle = ink; x.lineWidth = Math.max(2, s * .07); x.lineCap = 'round'; x.lineJoin = 'round';
+  const line = (a, b, c, d) => { x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.stroke(); }, txt = (t, sz) => { x.font = `700 ${sz || s * .34}px "Pretendard Variable", Pretendard, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t, cx, cy + 1); };
+  const bar = () => line(X + s * .22, Y + s * .82, X + w - s * .22, Y + s * .82);
+  if (m.unknown) { x.fillStyle = '#FDE2E2'; x.fillRect(X + 1, Y + 1, w - 2, s - 2); x.fillStyle = '#C62828'; txt('?', s * .5); }
+  else if (m.id === 'd:knit') { }
+  else if (m.id === 'd:purl') { x.beginPath(); x.arc(cx, cy, s * .12, 0, Math.PI * 2); x.fill(); }
+  else if (m.kind === 'none') { x.fillStyle = '#C9C9C9'; x.fillRect(X + 1, Y + 1, w - 2, s - 2); }
+  else if (m.kind === 'twist') { x.save(); x.translate(X + w / 2 - s * .3, Y + s * .14); x.scale(s * .6 / 100, s * .66 / 100); x.lineWidth = 9; x.stroke(new Path2D(TW_PATH)); x.restore(); if (/안/.test(m.name)) bar(); }
+  else if (m.kind === 'cable') {
+    const front = /오른코|f\b|lc|lpc|lt/.test(k), p = s * .14;
+    const [a1, b1, a2, b2] = front ? [X + w - p, Y + s - p, X + p, Y + p] : [X + p, Y + s - p, X + w - p, Y + p];
+    line(a1, b1, a2, b2);
+    const [c1, d1, c2, d2] = front ? [X + p, Y + s - p, X + w - p, Y + p] : [X + w - p, Y + s - p, X + p, Y + p];
+    line(c1, d1, c1 + (c2 - c1) * .38, d1 + (d2 - d1) * .38); line(c1 + (c2 - c1) * .62, d1 + (d2 - d1) * .62, c2, d2);
+  }
+  else if (/바늘비우기|yo\b/.test(k)) { x.beginPath(); x.arc(cx, cy, s * .24, 0, Math.PI * 2); x.stroke(); }
+  else if (/걸러뜨기|sl\b/.test(k)) { line(X + s * .28, Y + s * .25, cx, Y + s * .75); line(cx, Y + s * .75, X + w - s * .28, Y + s * .25); if (/실 앞/.test(m.name)) bar(); }
+  else if (m.kind === 'dec' && /덮어/.test(k)) { x.beginPath(); x.arc(cx, cy + s * .08, s * .24, Math.PI, 0); x.fill(); }
+  else if (m.kind === 'dec') {
+    if (/중심/.test(k)) { line(X + s * .2, Y + s * .8, cx, Y + s * .2); line(cx, Y + s * .2, X + w - s * .2, Y + s * .8); line(cx, Y + s * .2, cx, Y + s * .8); }
+    else if (/왼코/.test(m.name)) line(X + s * .22, Y + s * .78, X + w - s * .22, Y + s * .22); else line(X + s * .22, Y + s * .22, X + w - s * .22, Y + s * .78);
+    if (m.delta <= -2 && !/중심/.test(k)) { x.font = `700 ${s * .26}px sans-serif`; x.textAlign = 'right'; x.textBaseline = 'top'; x.fillText('3', X + w - s * .08, Y + s * .06); }
+    if (/^안뜨기/.test(m.name)) bar();
+  }
+  else txt(m.abbr || m.name.replace(/\s/g, '').slice(0, 2));
+  x.restore();
+}
+function tcRender(b, title) {
+  const rows = b.rows, N = rows.length, span = r => r.cells.reduce((a, c) => a + c.w, 0), C = Math.max(...rows.map(span));
+  const s = Math.max(18, Math.min(44, Math.floor(1900 / C))), ox = 60, oy = 120, W = ox * 2 + C * s + 90;
+  const used = []; rows.forEach(r => r.cells.forEach(c => { if (c.id !== 'd:knit' && !used.some(u => u.id === c.id)) used.push(c); }));
+  if (rows.some(r => r.cells.reduce((a, c) => a + c.w, 0) < C)) used.push({ id: 'd:none', name: '코 없음', kind: 'none', w: 1 });
+  const LC = Math.max(1, Math.min(3, Math.floor((C * s + 90) / 300))), LWc = Math.floor((C * s + 90) / LC), legendRows = Math.ceil(used.length / LC), H = oy + N * s + 80 + legendRows * 40 + 30;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const x = cv.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
+  x.fillStyle = '#222'; x.font = '700 30px "Pretendard Variable", Pretendard, sans-serif'; x.textBaseline = 'alphabetic'; x.fillText(title, ox, 52);
+  x.fillStyle = '#666'; x.font = '400 17px "Pretendard Variable", Pretendard, sans-serif'; x.fillText(`${b.total}코로 시작 · ${N}단 · 빈칸 = 겉면에서 겉뜨기, ● = 겉면에서 안뜨기 · ▼ = 마커`, ox, 84);
+  /* 칸 배치: 겉면 단은 오른쪽→왼쪽, 안면 단은 왼쪽→오른쪽(기호는 겉면 기준) · 콧수가 모자란 단은 왼쪽을 코 없음으로 채움 */
+  const none = { id: 'd:none', name: '코 없음', kind: 'none', w: 1, consume: 0, delta: 0 };
+  const grid = rows.map(r => { const cells = r.side === 'WS' ? r.cells.slice() : r.cells.slice().reverse(), pad = C - span(r); return { pad, cells: [...Array.from({ length: pad }, () => none), ...cells] }; });
+  const markSet = new Set(); rows.forEach((r, i) => { const sp = span(r), pad = grid[i].pad; r.marks.forEach(mk => markSet.add(r.side === 'WS' ? pad + mk : pad + sp - mk)); });
+  grid.forEach((g, i) => { const Y = oy + (N - 1 - i) * s; let col = 0; g.cells.forEach(c => { tcGlyph(x, c, ox + col * s, Y, c.w * s, s); col += c.w; }); });
+  x.strokeStyle = '#8a8a8a'; x.lineWidth = 2;
+  for (let i = 0; i <= N; i++) { x.beginPath(); x.moveTo(ox, oy + i * s); x.lineTo(ox + C * s, oy + i * s); x.stroke(); }
+  grid.forEach((g, i) => { const Y = oy + (N - 1 - i) * s; let col = 0; const xs = [0]; g.cells.forEach(c => { col += c.w; xs.push(col); }); xs.forEach(cc => { x.beginPath(); x.moveTo(ox + cc * s, Y); x.lineTo(ox + cc * s, Y + s); x.stroke(); }); });
+  x.fillStyle = '#E0336B'; markSet.forEach(bd => { const X = ox + bd * s; x.beginPath(); x.moveTo(X - 9, oy - 24); x.lineTo(X + 9, oy - 24); x.lineTo(X, oy - 8); x.closePath(); x.fill(); });
+  x.fillStyle = '#333'; x.font = '600 16px "Pretendard Variable", Pretendard, sans-serif'; x.textBaseline = 'middle'; x.textAlign = 'left';
+  rows.forEach((r, i) => x.fillText(`${r.num} ${r.side === 'WS' ? '안면 →' : '겉면 ←'}`, ox + C * s + 10, oy + (N - 1 - i) * s + s / 2));
+  x.fillStyle = '#777'; x.textAlign = 'center'; x.textBaseline = 'top'; x.font = '400 14px sans-serif';
+  for (let c = 0; c < C; c++) { const n = C - c; if (n === 1 || n === C || n % 5 === 0) x.fillText(String(n), ox + c * s + s / 2, oy + N * s + 6); }
+  let ly = oy + N * s + 44; used.forEach((u, i) => { const col = i % LC, X = ox + col * LWc, Y = ly + Math.floor(i / LC) * 40; x.strokeStyle = '#8a8a8a'; x.lineWidth = 1.5; x.strokeRect(X, Y, 30 * u.w > 90 ? 90 : 30 * u.w, 30); tcGlyph(x, u, X, Y, Math.min(90, 30 * u.w), 30); x.fillStyle = '#333'; x.textAlign = 'left'; x.textBaseline = 'middle'; x.font = '400 16px "Pretendard Variable", Pretendard, sans-serif'; x.fillText(u.unknown ? `? = “${u.name}” (모르는 표현)` : u.name, X + Math.min(90, 30 * u.w) + 10, Y + 15); });
+  /* 기호 인식 결과를 바로 만들어요 (칸 내용을 이미 알고 있으니까) */
+  const lumD = x.getImageData(0, 0, W, H).data, lum = new Float32Array(W * H); for (let i = 0; i < W * H; i++) lum[i] = .299 * lumD[i * 4] + .587 * lumD[i * 4 + 1] + .114 * lumD[i * 4 + 2];
+  const crop = { x: ox / W, y: oy / H, w: C * s / W, h: N * s / H }, clusters = [], cid = new Map();
+  const rowsTop = grid.map((g, i) => ({ g, i })).reverse().map(({ g, i }) => { const Y = oy + (N - 1 - i) * s; let col = 0, str = ''; g.cells.forEach(c => { if (!cid.has(c.id)) { cid.set(c.id, clusters.length); clusters.push({ meta: c, n: 0, w: c.w, f: encF(featOf(lum, W, H, ox + col * s + 2, Y + 2, ox + (col + c.w) * s - 1, Y + s - 1, c.w > 1 ? .03 : .08)) }); } const k = cid.get(c.id); clusters[k].n++; str += String.fromCharCode(48 + k) + '~'.repeat(c.w - 1); col += c.w; }); return str; });
+  return { canvas: cv, W, H, crop, cols: C, rows: N, rowsTop, clusters, markSet };
+}
+async function openTextChart(defName) {
+  const foot = h('div', { class: 'sheetfoot' }), s = openSheet('서술로 차트 만들기', { tall: true, footer: foot });
+  const nm = h('input', { class: 'inp', placeholder: '예: 몸통', value: defName || '' });
+  const ta = h('textarea', { class: 'inp', rows: 7, placeholder: '예)\n(몸통 1단 겉면) >> 안1, (겉1, 안1)*2번 반복, 마커걸기, 마지막 5코 남을 때까지 겉, 마커걸기, (안1, 겉1)*2번 반복, 겉1. 총 콧수는 40코\n(몸통 2단 안면) >> 안1, (안1, 겉1)*2번 반복, 마커넘기기, 다음마커까지 안, 마커넘기기, (겉1, 안1)*2번 반복, 안1' });
+  const totIn = h('input', { class: 'inp', type: 'number', inputmode: 'numeric', placeholder: '예: 40', style: 'max-width:120px' });
+  let mode = 'flat', rep = 'none';
+  const modeSeg = seg([['flat', '단면'], ['round', '원통']], () => mode, v => { mode = v; upd(); });
+  const fromIn = h('input', { class: 'inp', type: 'number', inputmode: 'numeric', style: 'width:70px' }), toIn = h('input', { class: 'inp', type: 'number', inputmode: 'numeric', style: 'width:70px' });
+  const nIn = h('input', { class: 'inp', type: 'number', inputmode: 'numeric', value: 2, style: 'width:70px' }), cmIn = h('input', { class: 'inp', type: 'number', inputmode: 'decimal', placeholder: 'cm', style: 'width:80px' }), gIn = h('input', { class: 'inp', type: 'number', inputmode: 'decimal', placeholder: '선택', style: 'width:80px' });
+  const repSeg = seg([['none', '반복 없음'], ['total', '횟수'], ['until', '길이까지'], ['loop', '무한']], () => rep, v => { rep = v; paintRep(); });
+  const repBox = h('div', { class: 'tcrep' });
+  const paintRep = () => repBox.replaceChildren(...(rep === 'none' ? [] : [h('span', {}, fromIn, ' ~ ', toIn, ' 단')].concat(rep === 'total' ? [h('span', {}, '총 ', nIn, ' 회')] : rep === 'until' ? [h('span', {}, cmIn, ' cm까지'), h('span', { class: 'small muted' }, '10cm당 ', gIn, ' 단')] : [h('span', { class: 'small muted' }, '마지막 단 다음에 첫 단으로 계속 돌아가요')])));
+  const issuesEl = h('div', { class: 'tcissues' }), prev = h('div', { class: 'tcprev' });
+  const L = t => h('label', { class: 'lab' }, t);
+  s.body.append(h('p', { class: 'hint' }, '단마다 한 줄씩 붙여 넣으면 차트를 그려 주고, 형광펜·단 풀이·콧수까지 바로 쓸 수 있는 부위로 만들어 줘요.'),
+    h('div', { class: 'field' }, L('이름'), nm), h('div', { class: 'field' }, L('서술 도안'), ta),
+    h('div', { class: 'qgrid' }, h('div', { class: 'q' }, L('시작 콧수'), totIn), h('div', { class: 'q' }, L('뜨는 방식'), modeSeg)),
+    h('div', { class: 'field' }, L('반복'), repSeg, repBox), issuesEl, prev);
+  let built = null, t = null, autoFilled = false;
+  const upd = () => { clearTimeout(t); t = setTimeout(run, 350); };
+  function run() {
+    const raw = ta.value; if (!raw.trim()) { issuesEl.replaceChildren(); prev.replaceChildren(); built = null; makeBtn.disabled = true; return; }
+    const pre = tcRows(raw);
+    if (!autoFilled && pre.rows.length) { autoFilled = true; if (!totIn.value && pre.info.total) totIn.value = pre.info.total; if (!nm.value) nm.value = (pre.rows.find(r => r.name) || {}).name || ''; fromIn.value = pre.rows[0].num; toIn.value = pre.rows[pre.rows.length - 1].num; if (pre.info.cm) { rep = 'until'; cmIn.value = pre.info.cm; repSeg.paint(); paintRep(); } }
+    const b = tcBuild(raw, parseInt(totIn.value, 10) || 0, mode);
+    issuesEl.replaceChildren(...b.rows.map(r => h('div', { class: 'tcrow' + (r.errs.length ? ' bad' : '') }, `${r.num}단 ${r.side === 'WS' ? '안면' : '겉면'} · ${r.start}코 → ${r.produced}코 ${r.errs.length ? '⚠' : '✓'}`)), ...b.issues.map(i => h('p', { class: 'tcwarn' }, i)));
+    if (!b.rows.length) { prev.replaceChildren(); built = null; makeBtn.disabled = true; return; }
+    const g = tcRender(b, (nm.value.trim() || '차트') + ` · ${b.total}코`); g.canvas.style.width = '100%'; g.canvas.style.height = 'auto';
+    prev.replaceChildren(g.canvas); built = { b, g }; makeBtn.disabled = b.rows.some(r => r.errs.length);
+  }
+  [ta, totIn, nm].forEach(el => el.addEventListener('input', upd));
+  const makeBtn = h('button', { class: 'btn pri', style: 'flex:1', disabled: true, onclick: async () => {
+    run(); if (!built || makeBtn.disabled) return;
+    const { b, g } = built, title = nm.value.trim() || '차트';
+    makeBtn.disabled = true; makeBtn.textContent = '만드는 중…';
+    const blob = await new Promise(res => g.canvas.toBlob(res, 'image/png')); if (!blob) { toast('차트를 만들지 못했어요'); makeBtn.disabled = false; return; }
+    const ids = g.clusters.map(c => { const m = c.meta; if (m.dsym) return m.dsym.id; if (m.lib) { const ex = Object.values(dict.symbols).find(y => normQ(y.name) === normQ(m.lib.n)); if (ex) return ex.id; const n = libSymbol(m.lib); n.w = m.lib.w; dict.symbols[n.id] = n; return n.id; } if (m.id === 'd:none') return 'none'; return null; });
+    saveDict();
+    const p = { id: uid(), name: title, u: Date.now(), parts: [], file: null }; projects[p.id] = p;
+    await attachFile(p, [new File([blob], `${title} 차트.png`, { type: 'image/png' })]);
+    const ch = { page: 1, crop: g.crop, cropSet: true, cropTouched: true, rowStart: b.rows[0].num, rowEnd: b.rows[b.rows.length - 1].num, rows: g.rows, cols: g.cols, colsAuto: false, aspect: g.W / g.H, fromTop: false };
+    ch.sym = { cols: g.cols, rows: g.rows, gridOk: true, xs: Array.from({ length: g.cols + 1 }, (_, i) => i / g.cols), ys: Array.from({ length: g.rows + 1 }, (_, i) => i / g.rows), rowsTop: g.rowsTop, clusters: g.clusters.map((c, i) => ({ f: c.f, n: c.n, w: c.w, sym: ids[i], ok: true })), basis: symBasis({ page: 1, rows: g.rows, crop: g.crop }) };
+    const reps = []; const fr = parseInt(fromIn.value, 10) || ch.rowStart, to = parseInt(toIn.value, 10) || ch.rowEnd;
+    if (rep === 'total') reps.push({ id: uid(), from: fr, to, mode: 'total', times: Math.max(1, parseInt(nIn.value, 10) || 1) });
+    if (rep === 'until') reps.push({ id: uid(), from: fr, to, mode: 'until', cm: parseFloat(cmIn.value) || null, gauge: parseFloat(gIn.value) || null });
+    if (rep === 'loop') ch.loop = true;
+    p.parts.push({ id: uid(), name: title, kind: 'chart', needle: 'knit', mode, firstRow: b.rows[0].side, rsDir: 'rtl', wsDir: 'ltr', cur: ch.rowStart, log: [], markers: {}, text: { raw: ta.value, lines: [] }, chart: ch, reps });
+    ui.active = p.id; touch(p); saveUI(); s.close(); route();
+    toast('서술로 차트를 만들었어요 · ▶로 세면 돼요');
+  } }, '이 차트로 만들기');
+  foot.append(h('button', { class: 'btn', style: 'flex:1', onclick: () => s.close() }, '취소'), makeBtn);
+  paintRep();
 }
 
 /* ---------- 로그인 ---------- */

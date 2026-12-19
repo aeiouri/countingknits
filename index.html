@@ -780,19 +780,19 @@ function rowLabels(el, R, N, cur) {
   lb.replaceChildren(...kids);
 }
 function ranges(ch) {
-  const base = { page: ch.page || 1, crop: ch.crop, rowStart: rStart(ch), rows: ch.rows || 1, fromTop: !!ch.fromTop, lines: ch.lines, linesKey: ch.linesKey };
-  return [base, ...(ch.extra || []).map(e => ({ page: e.page || ch.page || 1, crop: e.crop, rowStart: e.rowStart || 1, rows: e.rows || 1, fromTop: e.fromTop != null ? !!e.fromTop : !!ch.fromTop, lines: e.lines, linesKey: e.linesKey }))];
+  const base = { page: ch.page || 1, crop: ch.crop, rowStart: rStart(ch), rows: ch.rows || 1, fromTop: !!ch.fromTop, lines: ch.lines, linesKey: ch.linesKey, shift: ch.shift | 0 };
+  return [base, ...(ch.extra || []).map(e => ({ page: e.page || ch.page || 1, crop: e.crop, rowStart: e.rowStart || 1, rows: e.rows || 1, fromTop: e.fromTop != null ? !!e.fromTop : !!ch.fromTop, lines: e.lines, linesKey: e.linesKey, shift: e.shift | 0 }))];
 }
 function isSplit(ch) { return !!(ch && ch.split && ch.split.on && multiOf(ch) !== 'seq'); }
 function dispRegion(ch) { if (multiOf(ch) === 'together' || freeGroup(ch)) { let x0 = 1, y0 = 1, x1 = 0, y1 = 0; [...ranges(ch).map(r => r.crop), ch.view].filter(Boolean).forEach(c => { x0 = Math.min(x0, c.x); y0 = Math.min(y0, c.y); x1 = Math.max(x1, c.x + c.w); y1 = Math.max(y1, c.y + c.h); }); return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; } return ch.view || ch.crop; }
 const multiOf = ch => (ch && ch.extra && ch.extra.length && !ch.free) ? (ch.multi === 'seq' ? 'seq' : 'together') : null;
 const freeGroup = ch => !!(ch && ch.free && ch.extra && ch.extra.length);
 function span(ch) { const m = multiOf(ch) || (freeGroup(ch) ? 'together' : null); if (!m) return ch.rows; const R = ranges(ch); return m === 'seq' ? R.reduce((a, r) => a + r.rows, 0) : Math.max(...R.map(r => r.rows)); }
-function togLocal(ch, r, k) { const N = r.rows; if (k <= N || (ch.short !== 'repeat' && !ch.loop)) return { row: k, cycle: 1, done: k > N }; return { row: ((k - 1) % N) + 1, cycle: Math.floor((k - 1) / N) + 1, done: false }; }
+function togLocal(ch, r, k) { const N = r.rows; k = Math.max(1, k + (r.shift | 0)); if (k <= N || (ch.short !== 'repeat' && !ch.loop)) return { row: k, cycle: 1, done: k > N }; return { row: ((k - 1) % N) + 1, cycle: Math.floor((k - 1) / N) + 1, done: false }; }
 function seqIndex(ch, cur) { const R = ranges(ch); let s = rStart(ch); for (let i = 0; i < R.length; i++) { if (cur < s + R[i].rows) return { i, local: Math.max(0, cur - s) }; s += R[i].rows; } const l = R.length - 1; return { i: l, local: R[l].rows }; }
 const total = pt => pt.kind === 'chart' ? span(pt.chart) : textRows(pt).length;
 /* 무한 반복: 마지막 단을 뜨면 첫 단으로 돌아가 계속 이어서 세요 (cur는 계속 늘고, 보이는 단만 돌아가요) */
-function loopPos(ch, cur) { if (!ch || !ch.loop) return { row: cur, cycle: 1 }; const rs = rStart(ch), L = Math.max(1, span(ch) || 1), k = cur - rs; return { row: rs + ((k % L) + L) % L, cycle: Math.floor(k / L) + 1 }; }
+function loopPos(ch, cur) { if (!ch || !ch.loop || multiOf(ch) === 'together' || freeGroup(ch)) return { row: cur, cycle: 1 }; const rs = rStart(ch), L = Math.max(1, span(ch) || 1), k = cur - rs; return { row: rs + ((k % L) + L) % L, cycle: Math.floor(k / L) + 1 }; }
 /* 반복 구간: { id, from, to, mode: 'extra'(처음 뜬 뒤 추가로 N회) | 'total'(총 N회) | 'until'(길이가 될 때까지), times, cm, gauge } */
 function repBlocks(pt) { return (pt.reps || []).filter(b => b.from <= b.to).slice().sort((a, b) => a.from - b.from); }
 const repP = b => b.mode === 'until' ? Infinity : b.mode === 'total' ? Math.max(1, b.times | 0) : Math.max(0, b.times | 0) + 1;
@@ -1520,7 +1520,7 @@ function buildTracker(p, part, host) {
         h('span', { class: 'dirchip' }, (sd.dir === 'rtl' ? '← 오른쪽' : '→ 왼쪽') + (pt.mode === 'round' ? ' · 원통' : '')),
         pt.kind === 'chart' && multiOf(pt.chart) ? ' ' : null, pt.kind === 'chart' && multiOf(pt.chart) ? h('span', { class: 'dirchip' }, multiOf(pt.chart) === 'seq' ? `범위 ${seqIndex(pt.chart, rd).i + 1}/${ranges(pt.chart).length}` : ranges(pt.chart).map((x, i) => { const q = togLocal(pt.chart, x, r - rStart(pt.chart) + 1); return q.done ? `${i + 1}: 완료` : `${i + 1}: ${x.rowStart + q.row - 1}단`; }).join(' · ')) : null,
         cl && cl.s ? ' ' : null, cl && cl.s ? h('span', { class: 'dirchip' }, `${cl.s}코`) : null,
-        loop ? ' ' : null, loop ? h('span', { class: 'dirchip repchip' }, `무한 반복 · ${lp.cycle}회차`) : null].filter(x => x !== null));
+        loop ? ' ' : null, loop ? h('span', { class: 'dirchip repchip' }, (multiOf(pt.chart) === 'together' || freeGroup(pt.chart)) ? '무한 반복' : `무한 반복 · ${lp.cycle}회차`) : null].filter(x => x !== null));
       const rb = repAt(pt, rd);
       if (rb && !repEnded(pt, rb)) c1.append(...[' ', h('span', { class: 'dirchip repchip' }, repLabel(pt, rb)), rb.mode === 'until' ? h('button', { class: 'btn sm', style: 'margin-left:6px', onclick: async () => {
         if (!await askConfirm(`${rb.from}~${rb.to}단 반복을 여기서 끝낼까요? 다음 단부터 이어서 떠요.`, '반복 끝내기')) return;
@@ -2487,7 +2487,8 @@ function openDrawer(p) {
   const viewToggles = ch ? [
     sw('차트 밖도 같이 보기', !!ch.view, false, () => { if (ch.view) { ch.viewSaved = ch.view; ch.view = null; chartCache.clear(); touch(p); close(); route(); return; } if (!ch.viewSaved) { close(); openSetup(p.id, part.id, { tab: 2, note: '‘차트 밖도 같이 보기’를 고르고 파랑 범위를 정한 뒤 저장해 주세요' }); return; } ch.view = ch.viewSaved; chartCache.clear(); touch(p); close(); route(); }),
     sw('세로로 긴 차트 나눠 보기', isSplit(ch), multiOf(ch) === 'seq', () => { const first = !ch.split || ch.split.y == null; ch.split = Object.assign({ y: .5 }, ch.split, { on: !isSplit(ch) }); touch(p); close(); if (isSplit(ch) && first) { openSetup(p.id, part.id, { tab: 2, note: '보라색 점선을 끌어서 나눌 위치를 정한 뒤 저장해 주세요' }); return; } chartCache.clear(); route(); }),
-    isSplit(ch) ? h('button', { class: 'tb', type: 'button', onclick: () => { ch.split.order = ch.split.order === 'bottom' ? 'top' : 'bottom'; touch(p); close(); route(); toast(ch.split.order === 'bottom' ? '아래쪽 조각을 왼쪽에 보여요' : '위쪽 조각을 왼쪽에 보여요'); } }, '⇄ 나눠 보기 좌우 바꾸기') : null
+    isSplit(ch) ? h('button', { class: 'tb', type: 'button', onclick: () => { ch.split.order = ch.split.order === 'bottom' ? 'top' : 'bottom'; touch(p); close(); route(); toast(ch.split.order === 'bottom' ? '아래쪽 조각을 왼쪽에 보여요' : '위쪽 조각을 왼쪽에 보여요'); } }, '⇄ 나눠 보기 좌우 바꾸기') : null,
+    (multiOf(ch) === 'together' || freeGroup(ch)) && ranges(ch).length > 1 ? h('button', { class: 'tb', type: 'button', onclick: () => { close(); openRangeAlign(p, part); } }, '🎯 범위별 지금 단 맞추기') : null
   ].filter(Boolean) : [];
   const panel = h('aside', { class: 'drawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': '메뉴' },
     h('div', { class: 'dhead' }, h('b', {}, part ? part.name : p.name),
@@ -2597,6 +2598,24 @@ function tipBanner(key, text) {
   return b;
 }
 
+
+function openRangeAlign(p, pt) {
+  const ch = pt.chart, R = ranges(ch), k = pt.cur - rStart(ch) + 1;
+  const foot = h('div', { class: 'sheetfoot' }), s = openSheet('범위별 지금 단 맞추기', { footer: foot });
+  const ins = R.map((x, i) => { const q = togLocal(ch, x, k), cur = x.rowStart + Math.min(q.row, x.rows) - 1; const inp = h('input', { class: 'inp', type: 'number', inputmode: 'numeric', min: x.rowStart, max: x.rowStart + x.rows - 1, value: cur, style: 'max-width:110px' }); s.body.append(h('div', { class: 'field' }, h('label', { class: 'lab' }, `범위 ${i + 1} · ${x.rowStart}~${x.rowStart + x.rows - 1}단` + (q.cycle > 1 ? ` · 지금 ${q.cycle}회차` : '')), h('div', { class: 'row2', style: 'align-items:center;gap:8px' }, inp, h('span', {}, '단을 뜰 차례')))); return inp; });
+  s.body.prepend(h('p', { class: 'hint' }, '범위마다 지금 뜰 단을 넣어 주세요. ▶를 누르면 모든 범위가 같이 한 단씩 넘어가고, 각 범위는 끝나면 처음부터 다시 돌아요.'));
+  foot.append(h('button', { class: 'btn', style: 'flex:1', onclick: s.close }, '취소'), h('button', { class: 'btn pri', style: 'flex:1', onclick: () => {
+    R.forEach((x, i) => {
+      const want = clamp(parseInt(ins[i].value, 10) || x.rowStart, x.rowStart, x.rowStart + x.rows - 1) - x.rowStart + 1;
+      const base = Math.max(1, k), N = x.rows, now = ((Math.max(1, base + (x.shift | 0)) - 1) % N) + 1;
+      let sh = (x.shift | 0) + (want - now); const tgt = i === 0 ? ch : ch.extra[i - 1];
+      if (sh < 0 && (ch.short === 'repeat' || ch.loop)) sh += N * Math.ceil(-sh / N);
+      tgt.shift = sh;
+    });
+    if (!(ch.short === 'repeat' || ch.loop)) ch.short = 'repeat';
+    touch(p); s.close(); route(); toast('범위별 단을 맞췄어요');
+  } }, '맞추기'));
+}
 /* ---------- 서술 → 차트 만들기 ---------- */
 const TC_KNIT = ['겉', '겉뜨기', '겉뜨', 'k', 'knit', '메리야스'], TC_PURL = ['안', '안뜨기', '안뜨', 'p', 'purl'];
 function tcIndex() {
